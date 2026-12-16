@@ -1458,6 +1458,7 @@ listed here matches the spec.
 | D-84 | Terms never overlapping is an exclusion constraint, `terms_no_overlap EXCLUDE USING gist (daterange(starts_on, ends_on, '[]') WITH &&)` (`00175`), not a check in Go | Two admins saving at once cannot both win, and the API maps the `23P01` to `TERM_OVERLAPS` with no pre-check. Range types carry their own GiST operator class, so no `btree_gist` extension is needed |
 | D-85 | A class's sessions and series `CASCADE` with the class, and a mark is `RESTRICT` on its session, so a class with attendance is never hard-deleted (`00177`, `00178`) | Attendance is a record R9's gradebook and reports read, as attempts are, so it holds the class (409 `referencedBy: attendance`); a timetable without marks is the class's own data and goes with it |
 | D-86 | A colleague thread is `kind = 'colleague'` with its own ordered pair, `colleague_low_id < colleague_high_id`, one thread per pair by a partial unique index; `00180`'s Down refuses while one exists (§69) | Two staff members in `staff_id` and `student_id` would make every read of the student side wrong for them, and the order turns "one thread per pair" into a plain unique index the first post can target. The v0.15.0 binary cannot read a colleague row and the pair cannot be rebuilt once the columns go, so the Down refuses as `00174`'s does for a flexible assignment |
+| D-87 | `assignments` gains `gradebook_category` (`test` or `homework`, default `test`) and `gradebook_weight` (`smallint`, 0 to 100, default 10); a category's share of a term is derived from the weights and never stored (`00181`, §70) | Storing both the per-assignment weights and the category percentages would let them disagree; the deck's header totals are exactly the sum of its column weights. The constant defaults turn every existing assignment into "test, weight 10", whose equal weights reproduce the plain average teachers saw before R9, without a rewrite, and the v0.15.x binary's insert writes them during the rolling deploy, so no fill trigger is needed. The Down drops both columns and refuses nothing: a weight is a teacher's setting, not a student's result |
 
 ---
 
@@ -1636,6 +1637,7 @@ the file it adds.
 | `00178_create_attendance_marks.sql` | `attendance_marks`, present, late or absent; every key `RESTRICT` | T-R8.2, D-85, §68 |
 | `00179_drop_messaging_ties_fill_triggers.sql` | drops `00167`'s two fill triggers and their functions; `messaging_ties` and its rows stay; Down recreates them with `00169`'s bodies | T-R8.2b, D-78, §63, §68 |
 | `00180_colleague_conversations.sql` | `conversations` gains `kind = 'colleague'` (`conversations_kind_check` re-added `NOT VALID` then validated), `colleague_low_id` and `colleague_high_id` (`RESTRICT`), `conversations_colleague_shape` and `conversations_colleague_columns` (`NOT VALID` then validated), `conversations_colleague_key` and the two side indexes; `SELECT` on the pair to `quizzivy_maintenance`; Down refuses while a colleague conversation exists; `lock_timeout` 5 s | F2 (T-F2.2), D-86, §69 |
+| `00181_add_assignments_gradebook_fields.sql` | `assignments.gradebook_category text NOT NULL DEFAULT 'test'` and `gradebook_weight smallint NOT NULL DEFAULT 10`; `assignments_gradebook_category_check` and `assignments_gradebook_weight_check`, each `NOT VALID` then validated; Down drops both columns; `lock_timeout` 5 s | R9 (T-R9.1), D-87, §70 |
 
 Notes on migration mechanics (§13.7):
 
@@ -4949,3 +4951,53 @@ GRANT SELECT (colleague_low_id, colleague_high_id) ON app.conversations TO quizz
 - **The ties** (`app.messaging_ties`, §63) are unchanged: R8's `00179` dropped `00167`'s fill
   triggers, so `shared/ties` alone writes a tie (`TestTheModuleAloneTiesAnEnrolledStudent`), and
   F2's staff rule stops reading them (T-F2.3) while "Former student" and "Former teacher" still do.
+
+## 70. Gradebook category and weight (T-R9.1, D-87)
+
+`00181_add_assignments_gradebook_fields.sql` adds how an assignment counts in R9's gradebook
+(`docs/plan/79-r9.md`, spec §7, §8 and §13.3, DG-93):
+
+```sql
+SET LOCAL lock_timeout = '5s';
+
+ALTER TABLE app.assignments
+  ADD COLUMN gradebook_category text NOT NULL DEFAULT 'test',
+  ADD COLUMN gradebook_weight smallint NOT NULL DEFAULT 10;
+ALTER TABLE app.assignments
+  ADD CONSTRAINT assignments_gradebook_category_check
+    CHECK (gradebook_category IN ('test', 'homework')) NOT VALID,
+  ADD CONSTRAINT assignments_gradebook_weight_check
+    CHECK (gradebook_weight BETWEEN 0 AND 100) NOT VALID;
+ALTER TABLE app.assignments VALIDATE CONSTRAINT assignments_gradebook_category_check;
+ALTER TABLE app.assignments VALIDATE CONSTRAINT assignments_gradebook_weight_check;
+```
+
+- **The weight is the source of truth** (D-87). The gradebook's header ("tests 60%, homework 40%")
+  is each category's share of the term's total weight, computed on read from the columns it shows.
+  A weight of 0 keeps the column in the gradebook and out of the Final.
+- **Constant defaults, no fill trigger.** PostgreSQL 18 stores a constant default as metadata, so
+  no row is rewritten and every assignment made before R9 reads "test, weight 10": equal weights,
+  so the Final starts as the plain average of the graded cells. The v0.15.x binary's insert names
+  neither column and writes the defaults during the rolling deploy. The API's update writes
+  `coalesce` of the request's value and the stored one, so a client that names no `gradebook` (a
+  v0.15.x tab) keeps the stored values, and duplicating an assignment copies both.
+- **The checks** are added `NOT VALID` and validated in the same file, as `00174` does: every row
+  holds the defaults, so the validation finds nothing. `lock_timeout` is 5 s in the Up and the
+  Down, so a lock the file cannot get fails it at once rather than queueing writers behind the
+  `ACCESS EXCLUSIVE` its `ALTER`s take. The file adds no index.
+- **R5's data export** lists both columns in `assignments.csv`, in its explicit column list, with
+  their descriptions in `README.txt`.
+- **The Down** drops both columns and refuses nothing: the v0.15.x binary never reads them, and a
+  weight lost is a teacher's setting, not a student's result.
+
+**R9's reads add no table.** The `gradebook` module (the gradebook, its export, Reports and the
+student's Grades) reads the attempts and their answers, the assignments with their classes and
+per-student overrides, classes, members and users, the frozen version questions, `terms`,
+`class_sessions` and `attendance_marks` (§68), and `user_activity_days` (§50), and writes
+nothing. Its one
+counted-attempt rule is SQL: per student and assignment, the attempt with the highest
+`score_earned / score_total` among those with `graded_at` set and status not `voided`; it never
+orders by `attempt_answers.final_score`, a virtual column (§10). No index was added for these
+reads when the release's read models merged. T-R9.11 measures them on the volume seed
+(`seed/volume/volume.sql`); any index it finds needed goes in its own `-- +goose NO TRANSACTION`
+file with `CREATE INDEX CONCURRENTLY`, recorded here and in the table above.
