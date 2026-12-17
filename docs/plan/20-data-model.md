@@ -1459,6 +1459,7 @@ listed here matches the spec.
 | D-85 | A class's sessions and series `CASCADE` with the class, and a mark is `RESTRICT` on its session, so a class with attendance is never hard-deleted (`00177`, `00178`) | Attendance is a record R9's gradebook and reports read, as attempts are, so it holds the class (409 `referencedBy: attendance`); a timetable without marks is the class's own data and goes with it |
 | D-86 | A colleague thread is `kind = 'colleague'` with its own ordered pair, `colleague_low_id < colleague_high_id`, one thread per pair by a partial unique index; `00180`'s Down refuses while one exists (§69) | Two staff members in `staff_id` and `student_id` would make every read of the student side wrong for them, and the order turns "one thread per pair" into a plain unique index the first post can target. The v0.15.0 binary cannot read a colleague row and the pair cannot be rebuilt once the columns go, so the Down refuses as `00174`'s does for a flexible assignment |
 | D-87 | `assignments` gains `gradebook_category` (`test` or `homework`, default `test`) and `gradebook_weight` (`smallint`, 0 to 100, default 10); a category's share of a term is derived from the weights and never stored (`00181`, §70) | Storing both the per-assignment weights and the category percentages would let them disagree; the deck's header totals are exactly the sum of its column weights. The constant defaults turn every existing assignment into "test, weight 10", whose equal weights reproduce the plain average teachers saw before R9, without a rewrite, and the v0.15.x binary's insert writes them during the rolling deploy, so no fill trigger is needed. The Down drops both columns and refuses nothing: a weight is a teacher's setting, not a student's result |
+| D-88 | A picture sent in a message gets a preview the server makes, stored beside the file and recorded on its row (`preview_key`, `preview_width`, `preview_height`, `preview_tried`); the app role may update those four columns alone (`00182`, §71) | The browser cannot read a presigned object's pixels without CORS and would download up to 20 MiB per bubble; a size on the row lets the thread reserve the box before the picture loads, and `preview_tried` lets a backfill reach every older picture exactly once |
 
 ---
 
@@ -1638,6 +1639,7 @@ the file it adds.
 | `00179_drop_messaging_ties_fill_triggers.sql` | drops `00167`'s two fill triggers and their functions; `messaging_ties` and its rows stay; Down recreates them with `00169`'s bodies | T-R8.2b, D-78, §63, §68 |
 | `00180_colleague_conversations.sql` | `conversations` gains `kind = 'colleague'` (`conversations_kind_check` re-added `NOT VALID` then validated), `colleague_low_id` and `colleague_high_id` (`RESTRICT`), `conversations_colleague_shape` and `conversations_colleague_columns` (`NOT VALID` then validated), `conversations_colleague_key` and the two side indexes; `SELECT` on the pair to `quizzivy_maintenance`; Down refuses while a colleague conversation exists; `lock_timeout` 5 s | F2 (T-F2.2), D-86, §69 |
 | `00181_add_assignments_gradebook_fields.sql` | `assignments.gradebook_category text NOT NULL DEFAULT 'test'` and `gradebook_weight smallint NOT NULL DEFAULT 10`; `assignments_gradebook_category_check` and `assignments_gradebook_weight_check`, each `NOT VALID` then validated; Down drops both columns; `lock_timeout` 5 s | R9 (T-R9.1), D-87, §70 |
+| `00182_message_attachment_previews.sql` | `message_attachments.preview_key text` (unique), `preview_width smallint`, `preview_height smallint`, `preview_tried boolean NOT NULL DEFAULT false`; `message_attachments_preview_check` `NOT VALID` then validated; `UPDATE` on the four columns to `quizzivy_app`; Down revokes and drops them; `lock_timeout` 5 s | DG-234 (Quizzivy/web#222), D-88, §71 |
 
 Notes on migration mechanics (§13.7):
 
@@ -5001,3 +5003,53 @@ orders by `attempt_answers.final_score`, a virtual column (§10). No index was a
 reads when the release's read models merged. T-R9.11 measures them on the volume seed
 (`seed/volume/volume.sql`); any index it finds needed goes in its own `-- +goose NO TRANSACTION`
 file with `CREATE INDEX CONCURRENTLY`, recorded here and in the table above.
+
+## 71. Previews of pictures sent in messages (DG-234, D-88)
+
+`00182_message_attachment_previews.sql` records the preview the server makes of a PNG or JPEG
+sent in a message (Quizzivy/web#222, spec §8, §13.3 and §15):
+
+```sql
+SET LOCAL lock_timeout = '5s';
+
+ALTER TABLE app.message_attachments
+  ADD COLUMN preview_key text,
+  ADD COLUMN preview_width smallint,
+  ADD COLUMN preview_height smallint,
+  ADD COLUMN preview_tried boolean NOT NULL DEFAULT false;
+ALTER TABLE app.message_attachments
+  ADD CONSTRAINT message_attachments_preview_key_key UNIQUE (preview_key),
+  ADD CONSTRAINT message_attachments_preview_check CHECK (
+    (preview_key IS NULL) = (preview_width IS NULL)
+    AND (preview_key IS NULL) = (preview_height IS NULL)
+    AND (preview_key IS NULL OR preview_tried)
+    AND preview_width BETWEEN 1 AND 640
+    AND preview_height BETWEEN 1 AND 640) NOT VALID;
+ALTER TABLE app.message_attachments VALIDATE CONSTRAINT message_attachments_preview_check;
+
+GRANT UPDATE (preview_key, preview_width, preview_height, preview_tried) ON app.message_attachments TO quizzivy_app;
+```
+
+- **The preview** is a JPEG of the whole picture, never cropped, at most 640 pixels on its long
+  side and never enlarged, turned upright by its EXIF orientation, laid on white where it is
+  transparent and encoded afresh with nothing but its pixels (`imagesafe.Fit`, under the server's
+  one decode gate and its 48 MB decode budget). It is stored at `messages/{id}-preview.jpg`, beside
+  the file.
+- **`preview_tried`** is set once the server has tried. The upload tries since this file; the daily
+  housekeeping's `message_attachment_previews` step tries, a batch at a time, every PNG or JPEG
+  that is not tried yet, oldest first, which covers the pictures sent before v0.16.5 and those the
+  v0.16.4 binary inserts during the rolling deploy. A picture that does not decode within the
+  limits, or whose object is gone, is settled tried with no preview, and the thread shows it as
+  the chip. A store failure stops the step and leaves the picture for the next run. A file that is
+  not a picture is never tried.
+- **Written once.** The backfill's update names `NOT preview_tried`, so two runs never both write;
+  a preview whose row was removed meanwhile, or that lost the race, is deleted again. The app role
+  may still not rewrite a file (R7, `00163`): it is granted `UPDATE` on these four columns alone,
+  which `privileges_test.go` pins.
+- **Objects.** The unsent sweep removes a preview with its file; the sweep of objects no row names
+  keeps an object a row names as `storage_key` or as `preview_key`.
+- **No row is rewritten.** The NULL columns and the constant default are metadata on PostgreSQL 18;
+  the check is added `NOT VALID` and validated in the same file, where every row passes.
+- **The Down** revokes the grant and drops the constraints and columns; it refuses nothing, since
+  the v0.16.4 binary never reads them. The preview objects stay until the object sweep removes
+  them as named by no row.
