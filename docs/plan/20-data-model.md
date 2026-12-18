@@ -1659,6 +1659,7 @@ the file it adds.
 | `00194_create_lesson_progress.sql` | `lesson_progress`, PK `(lesson_id, student_id)`; `UPDATE` and `DELETE` revoked from the app role | T-R10.3, D-92, §74 |
 | `00195_add_assignments_course_lesson.sql` | `assignments.course_lesson_id uuid`, nullable; its key `SET NULL`, `NOT VALID` then validated; Down drops the column; `lock_timeout` 5 s | T-R10.3, D-91, §74 |
 | `00196_index_assignments_course_lesson.sql` | `assignments_course_lesson_teacher_key` on `(course_lesson_id, created_by)`, partial, built and dropped `CONCURRENTLY` | T-R10.3, D-91, §74 |
+| `00197_guard_word_recordings.sql` | `words_audio_binding_guard`: `00113`'s rule for `words.audio_asset_id`, with its own function because the column has another name | T-R10.3, §72, §74 |
 
 Notes on migration mechanics (§13.7):
 
@@ -5238,6 +5239,8 @@ CREATE TABLE app.lesson_progress (               -- 00194
   kind's thing. Both are checks, so a half-built lesson never reaches a student.
 - **The start day and the pace belong to the class**, so two classes take one course at their own
   times.
+- **A lesson names no removed file.** `course_lessons_media_binding_guard` is `00113`'s guard, as on every
+  table that names a file. `00197` gives a word's recording (§72) the same, which `00184` had left out.
 - **Deleting a class** takes its courses and leaves what its students finished. **Deleting a lesson**
   takes its progress and keeps the assignment that delivered it, without the link. A course a class
   has cannot be purged, nor can a file, a list or a test that a lesson uses.
