@@ -1462,6 +1462,9 @@ listed here matches the spec.
 | D-88 | A picture sent in a message gets a preview the server makes, stored beside the file and recorded on its row (`preview_key`, `preview_width`, `preview_height`, `preview_tried`); the app role may update those four columns alone (`00182`, §71) | The browser cannot read a presigned object's pixels without CORS and would download up to 20 MiB per bubble; a size on the row lets the thread reserve the box before the picture loads, and `preview_tried` lets a backfill reach every older picture exactly once |
 | D-89 | `word_reviews` keeps each student's current state with each word, one row per pair, and no log of reviews (`00186`, §72) | The scheduler needs only the last review, and a log would grow with every card of every session to answer no question the product asks. The day a student practised is kept apart, in `practice_days` (`00187`), so resetting or deleting a word takes back no streak |
 | D-90 | `00188`'s Down keeps the value `video` in `app.media_kind`, and refuses while a row uses it (§73) | PostgreSQL cannot drop an enum value, and rebuilding the type would rewrite `media_assets` and every composite key onto its `(id, kind)`. An unused value is harmless, and `ADD VALUE IF NOT EXISTS` lets the next Up pass |
+| D-91 | A test lesson reaches a class as an ordinary assignment that names the lesson, `assignments.course_lesson_id`, one per lesson and teacher (`00195`, `00196`, §74) | Grading, the gradebook, reports and the integrity rules already work on assignments, and a second way to sit a test would have to repeat them all. The key is `SET NULL`: a deleted lesson never takes a student's attempts with it |
+| D-92 | `lesson_progress` is append-only for `quizzivy_app`, and names no class (`00194`, §74) | Nothing in the product takes a finished lesson back, so the grant says so, as it does for `attempt_events`. A student in two classes with one course finishes a lesson once. A test lesson has no row: its attempt is the record |
+| D-93 | `course_lessons` keeps `published_at`, set exactly while the lesson is published (`00192`, §74) | A lesson published late must not lock again what a student had already reached (Quizzivy/web#239), and without the moment it was published the late lesson cannot be told from one the student skipped |
 
 ---
 
@@ -1649,6 +1652,13 @@ the file it adds.
 | `00187_create_practice_days.sql` | `practice_days`, PK `(student_id, day)`; `DELETE` revoked from the app role | T-R10.1, D-89, §72 |
 | `00188_add_media_kind_video.sql` | `video` added to `app.media_kind`, alone in its file because the value cannot be used before it commits; Down refuses while a video exists and keeps the value | T-R10.2, D-90, §73 |
 | `00189_allow_video_media_assets.sql` | `media_assets` takes `video/mp4` up to 95 MiB and 30 minutes; `media_assets_duration_by_kind` replaces `media_assets_duration_ms_check` and `media_assets_audio_has_duration`; six checks keep a video off questions and groups, live and frozen; each `NOT VALID` then validated; Down refuses while a video exists; `lock_timeout` 5 s | T-R10.2, D-90, §73 |
+| `00190_create_courses.sql` | `courses` (one CEFR level or none, `draft` or `published`), the owner index and `updated_at` trigger; `lock_timeout` 5 s | T-R10.3, §74 |
+| `00191_create_course_units.sql` | `course_units`: deferrable ordinal, the release rule and the date only `on_date` has; `CASCADE` from the course | T-R10.3, D-13, §74 |
+| `00192_create_course_lessons.sql` | `course_lessons`: five kinds, each holding its own thing and no other; a published one must hold it; `published_at`; `RESTRICT` to the file, the list and the test; three partial indexes | T-R10.3, D-05, D-13, D-93, §74 |
+| `00193_create_course_classes.sql` | `course_classes`, PK `(course_id, class_id)`: start day and pace per class; class `CASCADE`, course `RESTRICT` | T-R10.3, §74 |
+| `00194_create_lesson_progress.sql` | `lesson_progress`, PK `(lesson_id, student_id)`; `UPDATE` and `DELETE` revoked from the app role | T-R10.3, D-92, §74 |
+| `00195_add_assignments_course_lesson.sql` | `assignments.course_lesson_id uuid`, nullable; its key `SET NULL`, `NOT VALID` then validated; Down drops the column; `lock_timeout` 5 s | T-R10.3, D-91, §74 |
+| `00196_index_assignments_course_lesson.sql` | `assignments_course_lesson_teacher_key` on `(course_lesson_id, created_by)`, partial, built and dropped `CONCURRENTLY` | T-R10.3, D-91, §74 |
 
 Notes on migration mechanics (§13.7):
 
@@ -5179,3 +5189,62 @@ lesson (T-R10.3) and nothing else.
 - **What makes a file a video** is its content: an MP4 with a picture track. An MP4 of sound alone
   stays audio, whatever its name or brand.
 - **The Downs** refuse while a video exists, and `00188`'s leaves the enum value behind (D-90).
+
+## 74. Courses (T-R10.3, D-91 to D-93)
+
+Five new tables (`00190` to `00194`) and a link on `assignments` (`00195`, `00196`).
+
+```sql
+CREATE TABLE app.courses (                       -- 00190
+  id, owner_id, created_by   uuid,               -- users, RESTRICT
+  title, level, description  text,               -- 1-160; one CEFR level or NULL; up to 500
+  status                     text,               -- draft | published
+  updated_by, created_at, updated_at, deleted_at
+);
+CREATE TABLE app.course_units (                  -- 00191
+  id, course_id              uuid,               -- CASCADE
+  ordinal                    smallint,           -- UNIQUE (course_id, ordinal) DEFERRABLE
+  title, release_rule        text,               -- open | after_previous | on_date
+  release_on                 date                -- set exactly when on_date
+);
+CREATE TABLE app.course_lessons (                -- 00192
+  id, unit_id                uuid,               -- CASCADE
+  ordinal                    smallint,           -- UNIQUE (unit_id, ordinal) DEFERRABLE
+  kind, title, status        text,
+  published_at               timestamptz,        -- set exactly while published
+  minutes                    smallint,           -- 1-240
+  body                       jsonb,              -- semantic_v1
+  media_asset_id, media_asset_kind, word_list_id, test_id   -- RESTRICT
+);
+CREATE TABLE app.course_classes (                -- 00193
+  course_id, class_id        uuid,               -- PK; RESTRICT, CASCADE
+  starts_on date, pace text, assigned_by uuid, assigned_at timestamptz
+);
+CREATE TABLE app.lesson_progress (               -- 00194
+  lesson_id, student_id      uuid,               -- PK; both CASCADE
+  completed_at               timestamptz
+);
+```
+
+| Lesson kind | Holds | May also hold |
+|---|---|---|
+| `reading` | `body` | |
+| `video` | a `video` asset | `body`, its notes |
+| `listening` | an `audio` asset | `body`, its notes |
+| `flashcards` | `word_list_id` | |
+| `test` | `test_id` | |
+
+- **A draft may lack what its kind holds; a published lesson may not.** No lesson holds another
+  kind's thing. Both are checks, so a half-built lesson never reaches a student.
+- **The start day and the pace belong to the class**, so two classes take one course at their own
+  times.
+- **Deleting a class** takes its courses and leaves what its students finished. **Deleting a lesson**
+  takes its progress and keeps the assignment that delivered it, without the link. A course a class
+  has cannot be purged, nor can a file, a list or a test that a lesson uses.
+- **Deleting a user** who owns or made a course is refused by `courses_owner_id_fkey` or
+  `courses_created_by_fkey` (409, `referencedBy: owned_content`), and one who gave a class a course by
+  `course_classes_assigned_by_fkey` (`assignments`).
+- **Privileges.** `quizzivy_app` holds `SELECT`, `INSERT`, `UPDATE` and `DELETE` on the first four, and
+  `SELECT` and `INSERT` on `lesson_progress`. `quizzivy_maintenance` holds nothing until T-R10.8a's
+  grant.
+- **The Downs** drop the tables and the column, and refuse nothing.
