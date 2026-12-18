@@ -1664,6 +1664,10 @@ the file it adds.
 | `00199_create_course_lesson_media_references.sql` | `course_lesson_media_references`, with `media_asset_binding_guard` | T-R10.7, §74 |
 | `00200_grant_maintenance_learn.sql` | `SELECT (owner_id)` on `word_lists` and `courses` for `quizzivy_maintenance` | T-R10.8a, §74 |
 | `00201_add_course_classes_started_units.sql` | `course_classes.started_units integer NOT NULL DEFAULT 0`, never below 0 | T-R10.8b, §74 |
+| `00202_add_content_shares_word_list.sql` | `content_shares.word_list_id`, and the three CHECKs replaced to take the kind `word_list` | T-R10.10, §62 |
+| `00203_index_content_shares_word_list.sql` | `content_shares_word_list_grantee_key`, concurrently | T-R10.10, §62 |
+| `00204_add_content_shares_course.sql` | `content_shares.course_id`, and the three CHECKs replaced to take the kind `course` | T-R10.10, §62 |
+| `00205_index_content_shares_course.sql` | `content_shares_course_grantee_key`, concurrently | T-R10.10, §62 |
 
 Notes on migration mechanics (§13.7):
 
@@ -4518,11 +4522,17 @@ questions (the domain's cap, not a constraint).
 
 The app role holds all four privileges. Stop sharing and Remove from my list delete the row and nothing
 else: an assignment reaches its version through its own scope, never through a grant. A soft-deleted test
-keeps its grants, which every read ignores; a set's delete removes its grants in the same statement. R10
-widens the table with `word_list_id` and `course_id`, each a plain `ON DELETE CASCADE` FK, by replacing the
-three CHECKs (the file's header). The access SQL is defined once, in `shared/visibility` (`TestAccess`,
-`SetAccess`, `SharedTestIDs`, `QuestionAccess`): `owner` for the owner and `scope.all`, the caller's grant
-level, or NULL.
+keeps its grants, which every read ignores; a set's delete removes its grants in the same statement. The access
+SQL is defined once, in `shared/visibility` (`TestAccess`, `SetAccess`, `SharedTestIDs`, `QuestionAccess`,
+and since R10 `WordListAccess`, `CourseAccess` and `TestVersionsAccess`): `owner` for the owner and
+`scope.all`, the caller's grant level, or NULL.
+
+`00202` and `00204` (T-R10.10) add `word_list_id` and `course_id`, each a plain `ON DELETE CASCADE` FK, and
+replace the three CHECKs through the new kind, `NOT VALID` and then validated. `00203` and `00205` build
+`content_shares_word_list_grantee_key` and `content_shares_course_grantee_key` concurrently, as partial
+unique indexes. The Downs refuse while a grant of the kind exists. A word list or a course that is deleted
+softly keeps its grants, which every read ignores. A published lesson of a shared course also lets its
+grantee read (`use`) the lesson's word list and the published versions of its test.
 
 The four new `RESTRICT` keys to `users` (`question_sets_owner_id_fkey`, `question_sets_created_by_fkey`,
 `question_set_items_added_by_fkey`, `content_shares_granted_by_fkey`) report `referencedBy: owned_content`.
