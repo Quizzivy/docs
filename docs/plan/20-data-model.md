@@ -1663,6 +1663,7 @@ the file it adds.
 | `00198_add_practice_reminder_event.sql` | `notification_preferences_event_check` admits `practice.reminder` | T-R10.6, §64 |
 | `00199_create_course_lesson_media_references.sql` | `course_lesson_media_references`, with `media_asset_binding_guard` | T-R10.7, §74 |
 | `00200_grant_maintenance_learn.sql` | `SELECT (owner_id)` on `word_lists` and `courses` for `quizzivy_maintenance` | T-R10.8a, §74 |
+| `00201_add_course_classes_started_units.sql` | `course_classes.started_units integer NOT NULL DEFAULT 0`, never below 0 | T-R10.8b, §74 |
 
 Notes on migration mechanics (§13.7):
 
@@ -2282,10 +2283,10 @@ carries only the column that moved), and their audit rows with a NULL actor.
 ## 28. Advisory-lock registry
 
 Every transaction advisory lock this codebase takes is in one of three
-namespaces. `pg_advisory_xact_lock(73819, <key>)` holds the fixed keys of the
+namespaces of two keys, or is a course's lock, which has one. `pg_advisory_xact_lock(73819, <key>)` holds the fixed keys of the
 table below: add a key here before it is used. `73820` holds one lock per
-media owner and `73821` one per phone number of a consultation request, both
-described under the table.
+media owner and `73821` one per phone number of a consultation request. These
+and the course's lock are described under the table.
 
 | Key | Holder | Serialises |
 |---|---|---|
@@ -2293,7 +2294,7 @@ described under the table.
 | 11 | Word imports (W-11a) | Run capacity allocation and renewal |
 | 40 | Maintenance windows (T-R1.12, T-R1.13, T-R4.12b) | `window-schedule`, `window-cancel` and `window-end` take it exclusively; the attempt start guard takes it shared, so no attempt starts between a window's scheduling and its extensions. `extendAssignment`, `updateAssignment`, `reopenAssignment`, `setStudentOverrides` and `deleteStudentOverride` take it shared too, before they lock the assignment row (`schedule.LockWindows`), so none of them runs between a window's scheduling and its extensions, and none can wait on a row that `window-schedule` holds while it waits on theirs |
 | 41 | Retired: the legacy join-code rotation (T-R4.22), removed in R5 (T-R5.1). Not reused | Each class's rotation across API machines, v0.10.0 to v0.11.x |
-| 42 | Notification scheduler (T-R7.14) | `pg_try_advisory_xact_lock(73819, 42)` in `notifications/repositories.Schedule.Locked`, taken first by each of the API's scheduled runs (`RunSchedule`, which writes the due emails and the weekly summaries in that one transaction): one run at a time across the API's machines. Each run processes every moment of the last 26 hours, and the outbox's dedupe keys make a second run a no-op. A run that does not get the lock writes nothing and tries again 30 seconds later. Nothing else takes it, and a run holds no other advisory lock |
+| 42 | Notification scheduler (T-R7.14) | `pg_try_advisory_xact_lock(73819, 42)` in `notifications/repositories.Schedule.Locked`, taken first by each of the API's scheduled runs (`RunSchedule`, which writes the due emails and the weekly summaries in that one transaction): one run at a time across the API's machines. Each run processes every moment of the last 26 hours, and the outbox's dedupe keys make a second run a no-op. A run that does not get the lock writes nothing and tries again 30 seconds later. T-R10.8b's extension of course windows (`courses/repositories.ExtendWindows`) takes it the same way, in a transaction of its own after that run, then each course's lock below and `40` shared. Nothing else takes it, and `RunSchedule` holds no other advisory lock |
 | 43 | Email dispatch (T-R5.2) | `pg_try_advisory_xact_lock(73819, 43)` in the API's and the worker's dispatcher: one batch is claimed and sent at a time across both processes, so the daily budget and the provider's request rate hold. A dispatcher that does not get it waits and tries again |
 | 44 | Role creation (T-R5.8) | `pg_advisory_xact_lock(73819, 44)` in `createRole`'s insert, then a count of `app.roles`: two creations cannot both take the last of the 200 roles the contract's lists hold (`ROLE_LIMIT_REACHED`). Nothing else takes it, and it is taken after the copy source's `FOR SHARE`, never before a role row lock. |
 | 45 | Seat and teacher limits (CR-002, D-060) | `pg_advisory_xact_lock(73819, 45)` in `shared/limits.Admit`, on the writing transaction, before it counts: two creations, enables or role changes cannot both take the last seat or teacher place. Taken only while a seat or teacher limit is set. |
@@ -2321,6 +2322,16 @@ a request under the cap of two is inserted in the same transaction, so
 requests sent together cannot all be stored. The key is a hash of what a
 visitor typed, which is why it has a namespace of its own. Two numbers whose
 hashes collide wait for each other and nothing else.
+
+**One course's assignments (T-R10.8b).**
+`pg_advisory_xact_lock(hashtextextended('course:' || <course id>::text, 0))`
+serialises what writes the assignments that deliver a course's test lessons:
+the sync that follows a class given or taken away and a test lesson
+published, and the extension of their windows. Its key is a single `bigint`,
+a space PostgreSQL keeps apart from every pair above. It is taken after the
+course's row lock, where the writer holds one, and before `40` and the
+assignments' rows. Two courses whose hashes collide wait for each other and
+nothing else.
 
 ## 29. Roles and permissions (T-R2.1)
 
@@ -5226,7 +5237,8 @@ CREATE TABLE app.course_lessons (                -- 00192
 );
 CREATE TABLE app.course_classes (                -- 00193
   course_id, class_id        uuid,               -- PK; RESTRICT, CASCADE
-  starts_on date, pace text, assigned_by uuid, assigned_at timestamptz
+  starts_on date, pace text, assigned_by uuid, assigned_at timestamptz,
+  started_units              integer             -- 00201
 );
 CREATE TABLE app.lesson_progress (               -- 00194
   lesson_id, student_id      uuid,               -- PK; both CASCADE
@@ -5245,7 +5257,8 @@ CREATE TABLE app.lesson_progress (               -- 00194
 - **A draft may lack what its kind holds; a published lesson may not.** No lesson holds another
   kind's thing. Both are checks, so a half-built lesson never reaches a student.
 - **The start day and the pace belong to the class**, so two classes take one course at their own
-  times.
+  times. `started_units` (`00201`, T-R10.8b) counts the units the two had let through when either last
+  changed. It never falls, so a start day moved later closes no unit the class had reached.
 - **A lesson names no removed file.** `course_lessons_media_binding_guard` is `00113`'s guard, as on every
   table that names a file. `00197` gives a word's recording (§72) the same, which `00184` had left out.
 - **The files a body shows are rows**, `course_lesson_media_references (lesson_id, media_asset_id,
@@ -5253,7 +5266,10 @@ CREATE TABLE app.lesson_progress (               -- 00194
   question. They go with their lesson, and a file they name stays. The delete check, the sweep, the
   library and a student's reach read these rows and not the JSON.
 - **Deleting a class** takes its courses and leaves what its students finished. **Deleting a lesson**
-  takes its progress and keeps the assignment that delivered it, without the link. A course a class
+  takes its progress and keeps the assignment that delivered it, closed and without the link
+  (T-R10.8b). **Giving a test lesson another test** does the same to its assignment, and writes
+  `lesson_progress` for each student who had handed the old one in: the one case where a test lesson has
+  such a row. A course a class
   has cannot be purged, nor can a file, a list or a test that a lesson uses.
 - **Deleting a user** who owns or made a course is refused by `courses_owner_id_fkey` or
   `courses_created_by_fkey` (409, `referencedBy: owned_content`), and one who gave a class a course by
