@@ -1461,6 +1461,7 @@ listed here matches the spec.
 | D-87 | `assignments` gains `gradebook_category` (`test` or `homework`, default `test`) and `gradebook_weight` (`smallint`, 0 to 100, default 10); a category's share of a term is derived from the weights and never stored (`00181`, §70) | Storing both the per-assignment weights and the category percentages would let them disagree; the deck's header totals are exactly the sum of its column weights. The constant defaults turn every existing assignment into "test, weight 10", whose equal weights reproduce the plain average teachers saw before R9, without a rewrite, and the v0.15.x binary's insert writes them during the rolling deploy, so no fill trigger is needed. The Down drops both columns and refuses nothing: a weight is a teacher's setting, not a student's result |
 | D-88 | A picture sent in a message gets a preview the server makes, stored beside the file and recorded on its row (`preview_key`, `preview_width`, `preview_height`, `preview_tried`); the app role may update those four columns alone (`00182`, §71) | The browser cannot read a presigned object's pixels without CORS and would download up to 20 MiB per bubble; a size on the row lets the thread reserve the box before the picture loads, and `preview_tried` lets a backfill reach every older picture exactly once |
 | D-89 | `word_reviews` keeps each student's current state with each word, one row per pair, and no log of reviews (`00186`, §72) | The scheduler needs only the last review, and a log would grow with every card of every session to answer no question the product asks. The day a student practised is kept apart, in `practice_days` (`00187`), so resetting or deleting a word takes back no streak |
+| D-90 | `00188`'s Down keeps the value `video` in `app.media_kind`, and refuses while a row uses it (§73) | PostgreSQL cannot drop an enum value, and rebuilding the type would rewrite `media_assets` and every composite key onto its `(id, kind)`. An unused value is harmless, and `ADD VALUE IF NOT EXISTS` lets the next Up pass |
 
 ---
 
@@ -1646,6 +1647,8 @@ the file it adds.
 | `00185_create_flashcard_assignments.sql` | `flashcard_assignments`: a list given to a class, 5, 10, 15 or 20 new words a day, the reminder switch; class `CASCADE`, list `RESTRICT` | T-R10.1, §72 |
 | `00186_create_word_reviews.sql` | `word_reviews`: a student's state with a word, PK `(student_id, word_id)`; both keys `CASCADE` | T-R10.1, D-89, §72 |
 | `00187_create_practice_days.sql` | `practice_days`, PK `(student_id, day)`; `DELETE` revoked from the app role | T-R10.1, D-89, §72 |
+| `00188_add_media_kind_video.sql` | `video` added to `app.media_kind`, alone in its file because the value cannot be used before it commits; Down refuses while a video exists and keeps the value | T-R10.2, D-90, §73 |
+| `00189_allow_video_media_assets.sql` | `media_assets` takes `video/mp4` up to 95 MiB and 30 minutes; `media_assets_duration_by_kind` replaces `media_assets_duration_ms_check` and `media_assets_audio_has_duration`; six checks keep a video off questions and groups, live and frozen; each `NOT VALID` then validated; Down refuses while a video exists; `lock_timeout` 5 s | T-R10.2, D-90, §73 |
 
 Notes on migration mechanics (§13.7):
 
@@ -5135,7 +5138,7 @@ CREATE TABLE app.practice_days (                 -- 00187
 
 - **A word is one term of its list**, whatever its case; two lists may hold the same term. Its
   recording can only be audio, which the composite key holds in the schema: a picture is refused, and
-  a video will be too once T-R10.2 adds that kind.
+  so is a video (§73).
 - **A review state, not a log** (D-89). `last_review_id` is the client's id for the review that wrote
   the state, so a retried review is recognised and not applied twice. A row exists only once the word
   has been reviewed.
@@ -5153,3 +5156,26 @@ CREATE TABLE app.practice_days (                 -- 00187
   no `DELETE` on `practice_days`. `quizzivy_maintenance` holds nothing on any of them until
   T-R10.8a's grant.
 - **The Downs** drop the tables, rows included, and refuse nothing.
+
+## 73. Video as a media kind (T-R10.2, D-90)
+
+`00188` adds `video` to `app.media_kind`, and `00189` says what such an asset may be. A video is for a
+lesson (T-R10.3) and nothing else.
+
+| Kind | Types | Size | Duration |
+|---|---|---|---|
+| `audio` | `audio/mpeg`, `audio/mp4`, `audio/aac` | 50 MiB | required, 5 minutes |
+| `image` | `image/png`, `image/jpeg`, `image/webp` | 10 MiB | none |
+| `video` | `video/mp4` | 95 MiB (99,614,720 bytes) | required, 30 minutes |
+
+- **95 MiB** with its multipart framing stays under the 100 MB request body Cloudflare lets through.
+  The contract publishes the limits in `x-media-limits`, and a test holds the server to them.
+- **One check per rule, written by kind.** `media_assets_duration_by_kind` replaces the two that spoke
+  of audio alone; the type, kind and size checks keep their names.
+- **No paper holds a video.** `questions_media_not_video`, `question_media_references_not_video`,
+  `group_stimulus_assets_not_video`, `tvq_media_not_video`, `tvq_media_references_not_video` and
+  `tvga_not_video` refuse it. The group recordings (`00037`, `00039`) and a word's recording (§72)
+  already held audio alone.
+- **What makes a file a video** is its content: an MP4 with a picture track. An MP4 of sound alone
+  stays audio, whatever its name or brand.
+- **The Downs** refuse while a video exists, and `00188`'s leaves the enum value behind (D-90).
