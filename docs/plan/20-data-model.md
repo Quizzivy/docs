@@ -1660,6 +1660,7 @@ the file it adds.
 | `00195_add_assignments_course_lesson.sql` | `assignments.course_lesson_id uuid`, nullable; its key `SET NULL`, `NOT VALID` then validated; Down drops the column; `lock_timeout` 5 s | T-R10.3, D-91, §74 |
 | `00196_index_assignments_course_lesson.sql` | `assignments_course_lesson_teacher_key` on `(course_lesson_id, created_by)`, partial, built and dropped `CONCURRENTLY` | T-R10.3, D-91, §74 |
 | `00197_guard_word_recordings.sql` | `words_audio_binding_guard`: `00113`'s rule for `words.audio_asset_id`, with its own function because the column has another name | T-R10.3, §72, §74 |
+| `00198_add_practice_reminder_event.sql` | `notification_preferences_event_check` admits `practice.reminder` | T-R10.6, §64 |
 
 Notes on migration mechanics (§13.7):
 
@@ -2711,7 +2712,8 @@ CREATE TABLE app.notification_preferences (
 - **Later releases replace `notification_preferences_event_check` by name** to
   add switches (R7, R10). The constraint name is part of the interface. R7
   replaced it twice, `00162` (`message.received`) and `00170`
-  (`summary.weekly`), so it admits seven events (§64).
+  (`summary.weekly`), and R10 once, `00198` (`practice.reminder`), so it
+  admits eight events (§64).
 - **A message item is renewed, not merged** (T-R7.12). A reader holds one item
   per thread, keyed `msg:{conversation}`. While the thread stays unread each new
   message rewrites it with a new `id` and `created_at` (`Renew`, a statement of
@@ -4606,16 +4608,18 @@ partial indexes; anonymisation's tie delete scans `messaging_ties` by `student_i
 
 ## 64. Notification switches and email (T-R7.9, T-R7.13, T-R7.14)
 
-`notification_preferences_event_check` admits seven events: `attempt.submitted`, `attempt.flagged`,
-`assignment.closing`, `assignment.due_soon`, `result.ready`, `message.received` (`00162`, T-R7.9) and
-`summary.weekly` (`00170`, T-R7.13). Each replaces the CHECK by name, `NOT VALID` then `VALIDATE`. `00162`'s
+`notification_preferences_event_check` admits eight events: `attempt.submitted`, `attempt.flagged`,
+`assignment.closing`, `assignment.due_soon`, `result.ready`, `message.received` (`00162`, T-R7.9),
+`summary.weekly` (`00170`, T-R7.13) and `practice.reminder` (`00198`, T-R10.6). Each replaces the CHECK by name, `NOT VALID` then `VALIDATE`. `00162`'s
 Down deletes the saved `message.received` rows and restores R4's five; `00170`'s deletes the
-`summary.weekly` rows and restores `00162`'s six. Plan 77 gave both events to T-R7.13; `message.received`
+`summary.weekly` rows and restores `00162`'s six; `00198`'s deletes the `practice.reminder` rows and restores
+`00170`'s seven. Plan 77 gave both events to T-R7.13; `message.received`
 landed with the messaging contract, which already answered six rows.
 
 `email` governs email since R7 (T-R7.13). A missing row is the deck's default: in the app on, except
 `summary.weekly`; by email on for a teacher's `attempt.flagged`, `message.received` and `summary.weekly`, off
-for `attempt.submitted` and `assignment.closing`. A student has one switch for both channels (DG-82): a
+for `attempt.submitted`, `assignment.closing` and `practice.reminder`. No email goes with
+`practice.reminder`, whatever its `email` says. A student has one switch for both channels (DG-82): a
 student's `email` is always stored equal to `in_app`, and a student's email is decided by `in_app`.
 
 `00171_reset_pre_r7_notification_emails.sql` is a data step. R4's page showed only the In app switch and
@@ -4627,7 +4631,8 @@ nothing: the column was never read before R7 (O-R7.9).
 Share and collaborator notices have no switch (`content.shared`, `test.published_by_collaborator`), nor have
 the AI assistant's three, whose emails T-R7.23 added. Their in-app dedupe keys are
 `shared:{kind}:{resource}` and `collaborator_published:{test}:{version}`. A message item is
-`msg:{conversation}`, renewed per message (§34), and `summary.weekly` items are keyed `weekly:{isoWeek}`,
+`msg:{conversation}`, renewed per message (§34), `practice.reminder` items are keyed
+`practice:{student}:{date}`, the student's own day, and `summary.weekly` items are keyed `weekly:{isoWeek}`,
 written by the scheduler under the switch's in-app column, off by default, and never rewritten. The email
 side is §49.
 
