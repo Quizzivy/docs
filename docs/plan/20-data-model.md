@@ -1662,6 +1662,7 @@ the file it adds.
 | `00197_guard_word_recordings.sql` | `words_audio_binding_guard`: `00113`'s rule for `words.audio_asset_id`, with its own function because the column has another name | T-R10.3, §72, §74 |
 | `00198_add_practice_reminder_event.sql` | `notification_preferences_event_check` admits `practice.reminder` | T-R10.6, §64 |
 | `00199_create_course_lesson_media_references.sql` | `course_lesson_media_references`, with `media_asset_binding_guard` | T-R10.7, §74 |
+| `00200_grant_maintenance_learn.sql` | `SELECT (owner_id)` on `word_lists` and `courses` for `quizzivy_maintenance` | T-R10.8a, §74 |
 
 Notes on migration mechanics (§13.7):
 
@@ -5170,8 +5171,8 @@ CREATE TABLE app.practice_days (                 -- 00187
   `word_lists_created_by_fkey` (409, `referencedBy: owned_content`), and one who assigned flashcards by
   `flashcard_assignments_assigned_by_fkey` (`assignments`).
 - **Privileges.** `quizzivy_app` holds `SELECT`, `INSERT`, `UPDATE` and `DELETE` on the first four and
-  no `DELETE` on `practice_days`. `quizzivy_maintenance` holds nothing on any of them until
-  T-R10.8a's grant.
+  no `DELETE` on `practice_days`. `quizzivy_maintenance` holds `SELECT (owner_id)` on
+  `word_lists` since `00200` (T-R10.8a), and nothing on the others.
 - **The Downs** drop the tables, rows included, and refuse nothing.
 
 ## 73. Video as a media kind (T-R10.2, D-90)
@@ -5258,6 +5259,7 @@ CREATE TABLE app.lesson_progress (               -- 00194
   `courses_created_by_fkey` (409, `referencedBy: owned_content`), and one who gave a class a course by
   `course_classes_assigned_by_fkey` (`assignments`).
 - **Privileges.** `quizzivy_app` holds `SELECT`, `INSERT`, `UPDATE` and `DELETE` on the first four, and
-  `SELECT` and `INSERT` on `lesson_progress`. `quizzivy_maintenance` holds nothing until T-R10.8a's
-  grant.
+  `SELECT` and `INSERT` on `lesson_progress`. `quizzivy_maintenance` holds `SELECT
+  (owner_id)` on `courses` and `word_lists` since `00200` (T-R10.8a), for the owner check of
+  anonymisation, and nothing else of either.
 - **The Downs** drop the tables and the column, and refuse nothing.
