@@ -1661,6 +1661,7 @@ the file it adds.
 | `00196_index_assignments_course_lesson.sql` | `assignments_course_lesson_teacher_key` on `(course_lesson_id, created_by)`, partial, built and dropped `CONCURRENTLY` | T-R10.3, D-91, §74 |
 | `00197_guard_word_recordings.sql` | `words_audio_binding_guard`: `00113`'s rule for `words.audio_asset_id`, with its own function because the column has another name | T-R10.3, §72, §74 |
 | `00198_add_practice_reminder_event.sql` | `notification_preferences_event_check` admits `practice.reminder` | T-R10.6, §64 |
+| `00199_create_course_lesson_media_references.sql` | `course_lesson_media_references`, with `media_asset_binding_guard` | T-R10.7, §74 |
 
 Notes on migration mechanics (§13.7):
 
@@ -5246,6 +5247,10 @@ CREATE TABLE app.lesson_progress (               -- 00194
   times.
 - **A lesson names no removed file.** `course_lessons_media_binding_guard` is `00113`'s guard, as on every
   table that names a file. `00197` gives a word's recording (§72) the same, which `00184` had left out.
+- **The files a body shows are rows**, `course_lesson_media_references (lesson_id, media_asset_id,
+  media_asset_kind)` (`00199`, T-R10.7), written with the body, as `question_media_references` is for a
+  question. They go with their lesson, and a file they name stays. The delete check, the sweep, the
+  library and a student's reach read these rows and not the JSON.
 - **Deleting a class** takes its courses and leaves what its students finished. **Deleting a lesson**
   takes its progress and keeps the assignment that delivered it, without the link. A course a class
   has cannot be purged, nor can a file, a list or a test that a lesson uses.
