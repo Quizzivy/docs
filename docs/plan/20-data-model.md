@@ -1460,6 +1460,7 @@ listed here matches the spec.
 | D-86 | A colleague thread is `kind = 'colleague'` with its own ordered pair, `colleague_low_id < colleague_high_id`, one thread per pair by a partial unique index; `00180`'s Down refuses while one exists (§69) | Two staff members in `staff_id` and `student_id` would make every read of the student side wrong for them, and the order turns "one thread per pair" into a plain unique index the first post can target. The v0.15.0 binary cannot read a colleague row and the pair cannot be rebuilt once the columns go, so the Down refuses as `00174`'s does for a flexible assignment |
 | D-87 | `assignments` gains `gradebook_category` (`test` or `homework`, default `test`) and `gradebook_weight` (`smallint`, 0 to 100, default 10); a category's share of a term is derived from the weights and never stored (`00181`, §70) | Storing both the per-assignment weights and the category percentages would let them disagree; the deck's header totals are exactly the sum of its column weights. The constant defaults turn every existing assignment into "test, weight 10", whose equal weights reproduce the plain average teachers saw before R9, without a rewrite, and the v0.15.x binary's insert writes them during the rolling deploy, so no fill trigger is needed. The Down drops both columns and refuses nothing: a weight is a teacher's setting, not a student's result |
 | D-88 | A picture sent in a message gets a preview the server makes, stored beside the file and recorded on its row (`preview_key`, `preview_width`, `preview_height`, `preview_tried`); the app role may update those four columns alone (`00182`, §71) | The browser cannot read a presigned object's pixels without CORS and would download up to 20 MiB per bubble; a size on the row lets the thread reserve the box before the picture loads, and `preview_tried` lets a backfill reach every older picture exactly once |
+| D-89 | `word_reviews` keeps each student's current state with each word, one row per pair, and no log of reviews (`00186`, §72) | The scheduler needs only the last review, and a log would grow with every card of every session to answer no question the product asks. The day a student practised is kept apart, in `practice_days` (`00187`), so resetting or deleting a word takes back no streak |
 
 ---
 
@@ -1640,6 +1641,11 @@ the file it adds.
 | `00180_colleague_conversations.sql` | `conversations` gains `kind = 'colleague'` (`conversations_kind_check` re-added `NOT VALID` then validated), `colleague_low_id` and `colleague_high_id` (`RESTRICT`), `conversations_colleague_shape` and `conversations_colleague_columns` (`NOT VALID` then validated), `conversations_colleague_key` and the two side indexes; `SELECT` on the pair to `quizzivy_maintenance`; Down refuses while a colleague conversation exists; `lock_timeout` 5 s | F2 (T-F2.2), D-86, §69 |
 | `00181_add_assignments_gradebook_fields.sql` | `assignments.gradebook_category text NOT NULL DEFAULT 'test'` and `gradebook_weight smallint NOT NULL DEFAULT 10`; `assignments_gradebook_category_check` and `assignments_gradebook_weight_check`, each `NOT VALID` then validated; Down drops both columns; `lock_timeout` 5 s | R9 (T-R9.1), D-87, §70 |
 | `00182_message_attachment_previews.sql` | `message_attachments.preview_key text` (unique), `preview_width smallint`, `preview_height smallint`, `preview_tried boolean NOT NULL DEFAULT false`; `message_attachments_preview_check` `NOT VALID` then validated; `UPDATE` on the four columns to `quizzivy_app`; Down revokes and drops them; `lock_timeout` 5 s | DG-234 (Quizzivy/web#222), D-88, §71 |
+| `00183_create_word_lists.sql` | `word_lists` (one CEFR level or none), the owner index and `updated_at` trigger; `lock_timeout` 5 s | T-R10.1, §72 |
+| `00184_create_words.sql` | `words`: one term per list whatever its case, deferrable ordinal, optional `audio` asset by composite key | T-R10.1, D-05, D-13, §72 |
+| `00185_create_flashcard_assignments.sql` | `flashcard_assignments`: a list given to a class, 5, 10, 15 or 20 new words a day, the reminder switch; class `CASCADE`, list `RESTRICT` | T-R10.1, §72 |
+| `00186_create_word_reviews.sql` | `word_reviews`: a student's state with a word, PK `(student_id, word_id)`; both keys `CASCADE` | T-R10.1, D-89, §72 |
+| `00187_create_practice_days.sql` | `practice_days`, PK `(student_id, day)`; `DELETE` revoked from the app role | T-R10.1, D-89, §72 |
 
 Notes on migration mechanics (§13.7):
 
@@ -5053,3 +5059,97 @@ GRANT UPDATE (preview_key, preview_width, preview_height, preview_tried) ON app.
 - **The Down** revokes the grant and drops the constraints and columns; it refuses nothing, since
   the v0.16.4 binary never reads them. The preview objects stay until the object sweep removes
   them as named by no row.
+
+## 72. Vocabulary and flashcards (T-R10.1, D-89)
+
+Five new tables, each in its own file (`00183` to `00187`), hold R10's word lists, their words, the
+classes that practise them and what each student knows. All are empty when created, so their indexes
+are inline; each file sets `lock_timeout` to 5 s because its foreign keys lock a populated table.
+
+```sql
+CREATE TABLE app.word_lists (                    -- 00183
+  id          uuid PRIMARY KEY DEFAULT uuidv7(),
+  owner_id    uuid NOT NULL REFERENCES app.users(id) ON DELETE RESTRICT,
+  name        text NOT NULL,                     -- word_lists_name_check: 1 to 120, not blank
+  level       text,                              -- word_lists_level_check: pre_a1 | a1 | a2 | b1 | b2 | c1 | c2
+  description text,                              -- at most 500
+  created_by  uuid NOT NULL REFERENCES app.users(id) ON DELETE RESTRICT,
+  updated_by  uuid REFERENCES app.users(id) ON DELETE SET NULL,
+  created_at, updated_at, deleted_at
+);
+CREATE INDEX word_lists_owner_idx ON app.word_lists (owner_id, updated_at DESC) WHERE deleted_at IS NULL;
+
+CREATE TABLE app.words (                         -- 00184
+  id               uuid PRIMARY KEY DEFAULT uuidv7(),
+  list_id          uuid NOT NULL REFERENCES app.word_lists(id) ON DELETE CASCADE,
+  ordinal          integer NOT NULL,             -- words_list_ordinal_key, deferrable [D-13]
+  term             text NOT NULL,                -- 1 to 120, not blank
+  part_of_speech   text,                         -- noun | verb | adjective | adverb | phrasal_verb
+  meaning          text,                         -- at most 300
+  example          text,                         -- at most 500
+  audio_asset_id   uuid,
+  audio_asset_kind app.media_kind,               -- words_audio_pair, words_audio_is_audio [D-05]
+  created_at, updated_at,
+  CONSTRAINT words_audio_fkey FOREIGN KEY (audio_asset_id, audio_asset_kind)
+    REFERENCES app.media_assets (id, kind) ON DELETE RESTRICT
+);
+CREATE UNIQUE INDEX words_list_term_key ON app.words (list_id, lower(term));
+CREATE INDEX words_audio_idx ON app.words (audio_asset_id) WHERE audio_asset_id IS NOT NULL;
+
+CREATE TABLE app.flashcard_assignments (         -- 00185
+  id                uuid PRIMARY KEY DEFAULT uuidv7(),
+  word_list_id      uuid NOT NULL REFERENCES app.word_lists(id) ON DELETE RESTRICT,
+  class_id          uuid NOT NULL REFERENCES app.classes(id) ON DELETE CASCADE,
+  new_words_per_day smallint NOT NULL DEFAULT 10,      -- 5 | 10 | 15 | 20
+  daily_reminder    boolean NOT NULL DEFAULT true,
+  assigned_by       uuid NOT NULL REFERENCES app.users(id) ON DELETE RESTRICT,
+  assigned_at       timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT flashcard_assignments_list_class_key UNIQUE (word_list_id, class_id)
+);
+CREATE INDEX flashcard_assignments_class_idx ON app.flashcard_assignments (class_id);
+
+CREATE TABLE app.word_reviews (                  -- 00186
+  student_id        uuid NOT NULL REFERENCES app.users(id) ON DELETE CASCADE,
+  word_id           uuid NOT NULL REFERENCES app.words(id) ON DELETE CASCADE,
+  ease              numeric(3,2) NOT NULL,       -- 1.30 to 3.00
+  interval_days     smallint NOT NULL,           -- 0 to 365
+  repetitions       integer NOT NULL,            -- 0 or more
+  lapses            integer NOT NULL,            -- 0 or more
+  due_at            timestamptz NOT NULL,
+  last_grade        smallint,                    -- 1 Again, 2 Hard, 3 Good, 4 Easy
+  last_review_id    uuid NOT NULL,
+  first_reviewed_at timestamptz NOT NULL,
+  last_reviewed_at  timestamptz NOT NULL,
+  PRIMARY KEY (student_id, word_id)
+);
+CREATE INDEX word_reviews_due_idx ON app.word_reviews (student_id, due_at);
+CREATE INDEX word_reviews_word_idx ON app.word_reviews (word_id);
+
+CREATE TABLE app.practice_days (                 -- 00187
+  student_id uuid NOT NULL REFERENCES app.users(id) ON DELETE CASCADE,
+  day        date NOT NULL,
+  reviews    integer NOT NULL,                   -- 1 or more
+  PRIMARY KEY (student_id, day)
+);
+```
+
+- **A word is one term of its list**, whatever its case; two lists may hold the same term. Its
+  recording can only be audio, which the composite key holds in the schema: a picture is refused, and
+  a video will be too once T-R10.2 adds that kind.
+- **A review state, not a log** (D-89). `last_review_id` is the client's id for the review that wrote
+  the state, so a retried review is recognised and not applied twice. A row exists only once the word
+  has been reviewed.
+- **`day` is the student's own calendar day**, in the time zone of their profile. The app role may not
+  delete a row: nothing takes a practised day back.
+- **Two indexes serve a word's delete**: `words_audio_idx` is the check an asset's delete makes, and
+  `word_reviews_word_idx` is the cascade from a word and the list's stats over its students.
+- **Deleting a class** takes its flashcard assignments and leaves what its students learned, which
+  names no class. **Deleting a word** takes its review state and no practised day. **Deleting a
+  student** takes both. A list a class has cannot be purged.
+- **Deleting a user** who owns or made a list is refused by `word_lists_owner_id_fkey` or
+  `word_lists_created_by_fkey` (409, `referencedBy: owned_content`), and one who assigned flashcards by
+  `flashcard_assignments_assigned_by_fkey` (`assignments`).
+- **Privileges.** `quizzivy_app` holds `SELECT`, `INSERT`, `UPDATE` and `DELETE` on the first four and
+  no `DELETE` on `practice_days`. `quizzivy_maintenance` holds nothing on any of them until
+  T-R10.8a's grant.
+- **The Downs** drop the tables, rows included, and refuse nothing.
