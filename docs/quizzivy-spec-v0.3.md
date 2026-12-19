@@ -3239,7 +3239,7 @@ do not grant a new allowance.
 - The size comes from the edge: Cloudflare's Free plan refuses a request body over 100 MB (O-R10.1).
 - One upload past audio's 50 MB runs at a time on an API process; another answers `429`. The upload's read deadline is 15 minutes and its write deadline 17.
 - It plays in the browser's own player from a signed URL (§11.2), which the page renews when it runs out, going on from where the video stopped.
-- A student's signed URLs reach the files of lessons open to them and the recordings of the lists they practise, and no others (`403`).
+- Besides the files of their tests, a student's signed URLs reach those of the lessons open to them and the recordings of the lists they practise. Any other file answers `403`.
 
 ---
 
