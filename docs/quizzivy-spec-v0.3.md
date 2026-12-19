@@ -3,6 +3,19 @@
 **Version:** 0.128 · **Owner:** Thuong · **Audience:** AI coding agent + future contributors
 **Scope:** web frontend (admin + student portals) and the PostgreSQL data model. Go backend implementation is a separate spec; the API surface in §15 is the contract both sides implement.
 
+**Changes pending (R10, v0.17.0)**
+
+R10, Learn (`docs/plan/80-r10.md`): word lists and flashcards, courses and lessons, and video as a media kind.
+
+- T-R10.1 T-R10.3 T-R10.7 T-R10.8a T-R10.8b T-R10.10 §13.3 The ten Learn tables, `assignments.course_lesson_id`, and the word list and the course as two more kinds of `content_shares` (`00183` to `00205`, `docs/plan/20-data-model.md` §62 and §72 to §74).
+- T-R10.2 §11.6 Video is a media kind: MP4, at most 95 MiB and 30 minutes, one long upload at a time.
+- T-R10.4 T-R10.5 §7 §7.4 §15 Word lists, words, their import, their classes, and the review schedule: when a word is known, how a word is going, the day's new words and the days in a row.
+- T-R10.6 §13.3 §15 The daily practice reminder, an eighth switch, in the app only.
+- T-R10.8a T-R10.8b T-R10.9 §7 §7.5 §15 Courses, units and lessons of five kinds, the release rules, the lesson gate on `startOrResumeAttempt` (`409 LESSON_LOCKED`), progress, and who needs a look. A test lesson is delivered as an assignment that the course manages and that stays out of Coming up, the calendar and Insights.
+- T-R10.10 §8 §15 Word lists and courses are shared and copied as tests and question sets are. A course shared with a teacher lets them read and assign what it uses, never edit it.
+- T-R10.12 §8 §15 The teacher's Vocabulary pages, and "Tạo từ văn bản" (`generateWords`), which asks the AI assistant for words from a text.
+- T-R10.15 T-R10.16 T-R10.17 T-R10.18 §9 The student's Learn, Course, Lesson and Flashcards pages, and the Practice card on Home.
+
 **Changes since v0.127**
 
 Attachment previews (Quizzivy/web#222, the approved proposal `Message Attachment Preview.dc.html`, decided by Thuong on 2026-12-17 with every default).
@@ -2180,6 +2193,42 @@ An unanswered question scores 0. A word limit is advice, never truncation: the e
 
 **Invariant:** an attempt references `testVersionId`. Editing a published test creates a new version; in-flight attempts keep rendering the version they started with. In the student flow, test content is fetched **only** via `GET /app/attempts/:id`.
 
+**Learn (R10).** A word list and a course belong to one teacher, as a test does.
+
+```ts
+type PartOfSpeech = 'noun' | 'verb' | 'adjective' | 'adverb' | 'phrasal_verb';
+
+interface WordList {
+  id; name: string; level: QuestionLevel | null; description: string | null;
+  wordCount: number; access: ContentAccess; owner: PersonRef; sharedWith: number; createdAt; updatedAt;
+}
+
+interface Word {
+  id; term: string; partOfSpeech: PartOfSpeech | null; meaning: string | null; example: string | null;
+  audioAssetId: string | null; audio: MediaAsset | null;   // null: the browser's voice reads the word
+}
+
+type LessonKind = 'reading' | 'video' | 'listening' | 'flashcards' | 'test';
+
+interface CourseUnit {
+  id; title: string;
+  releaseRule: 'open' | 'after_previous' | 'on_date';
+  releaseOn: LocalDate | null;                             // set exactly when on_date
+  lessons: CourseLessonRow[];
+}
+
+interface CourseLesson {
+  id; kind: LessonKind; title: string; status: 'draft' | 'published';
+  missing: 'body' | 'media' | 'word_list' | 'test' | null; // what its kind still needs before it can be published
+  minutes: number | null; estimatedMinutes: number | null; // what the teacher set, and the estimate
+  body: SemanticContent | null;                            // the text of a reading, the notes of a video or a listening
+  media: MediaAsset | null; wordList: LessonWordList | null; test: LessonTest | null;
+  course: PersonRef; unit: PersonRef; access: ContentAccess; updatedAt;
+}
+```
+
+What a student reads is typed apart (`Flashcard`, `FlashcardsHome`, `StudentCourse`, `StudentLesson`), so a field added for teachers cannot reach a student.
+
 ---
 
 ### 7.1 Word milestone content contract (foundation)
@@ -2475,6 +2524,23 @@ the matching question where navigation is available. Review playback is unlimite
 and does not append attempt playback events or change recorded counts. Legacy
 flat results/reviews keep their existing payload and require no group reader.
 
+### 7.4 Reviewing words (R10)
+
+- **The schedule is an SM-2 variant, worked out by the server.** A new word, or one whose last grade was Again: Again comes back in 1 minute, Hard in 1 day, Good in 3, Easy in 7. After that, with interval I and ease E: Hard `max(1, round(I × 1.2))`, Good `max(3, round(I × E))`, Easy `max(7, round(I × E × 1.3))`, at most 365 days. E starts at 2.5, stays from 1.3 to 3.0 and moves by −0.20, −0.15, 0 and +0.15. A grade button shows the interval it will give.
+- **A word is known** when its interval is at least 7 days and its last grade was not Again. Every "known" and "mastered" figure uses this rule.
+- **How a word is going** has one of four names, over the students of the reader's classes that have the list, tested in this order: *not started*, nobody has graded it; *mastered*, 70 % or more know it; *hard*, at least three have graded it and half or more of their last grades are Again or Hard; *learning*, the rest.
+- **New words** come in list order, up to the class's daily number (5, 10, 15 or 20). A student of two classes with one list gets the larger number, not the sum. Words that are due have no limit, and a flashcards lesson offers its whole list.
+- **A day counts** once the student grades a word in it, in their own time zone. The days in a row end today or yesterday.
+
+### 7.5 Courses and lessons (R10)
+
+- **A unit is open** when its rule holds (open now; every published lesson of the unit before is done; its date has come), the course has started for the student's class and, at one unit a week, when its week has come. Inside an open unit a lesson opens once the one before it is done. Nothing is stored and no timer runs: the server works it out at each read, in the student's time zone.
+- **What has opened stays open.** A lesson published late locks nothing a student had reached, and a start day moved later closes no unit.
+- **The earliest class decides** for a student whose classes share a course. Archived classes are left out.
+- **Done** is pressed for a reading, a video and a listening lesson, reached for flashcards when every word of the list has been graded once, and read from the attempts for a test: handed in.
+- **A test lesson is an ordinary assignment**, one per teacher who gives the course, made from that teacher's defaults and open for 365 days at a time, extended while a class has the course. Its window does not hold the order: the lesson gate does. `startOrResumeAttempt` answers `409 LESSON_LOCKED` for a lesson that is not open, and never refuses to resume a live attempt. Such an assignment is in Grading and the Assignments list, and nowhere that describes a class's schedule or its grades.
+- **Who needs a look**: *not started*, no lesson done three days after the student could begin; *stuck*, the same lesson for three days or more; *behind the pace*, the class's pace is in a later unit than the student.
+- **A course points only at its owner's** word lists and tests. Deleting a list or a file that a lesson uses, or a course a class that is not archived has, is refused.
 
 ---
 
@@ -2482,7 +2548,7 @@ flat results/reviews keep their existing payload and require no group reader.
 
 `TeacherLayout` (R4, `layouts/TeacherLayout.tsx` and `layouts/shell/`): a sidebar, a top bar with the breadcrumb trail, the search, the bell and the theme toggle, and the page. It follows the theme. A route declares `handle: { crumb, width?, sidebar? }`: the whole breadcrumb trail, whose last crumb titles the document; `width: "full"`, the page frame's one exception (the import review); and a collapsed start for the visit (the import review asks for one). Every other route renders in the one page frame of §12.
 
-- **The sidebar** groups the destinations as the deck does (Home, Calendar, Messages; Teaching: Assignments, Grading, Classes, Students, Attendance; Content: Tests, Shared with me, Question bank, Media; Insights: Gradebook, Reports, since R9), each shown only to a user with the permission its list operation declares. Messages carries a lime count of unread messages and Shared with me a muted count of what is shared with the caller, both from `GET /teacher/summary` (99+ above 99); the collapsed sidebar draws no count. From 768px it is in the page's flow, 248px expanded or 60px collapsed (icons, the label as the name, no badge), as the user last chose; the choice is kept in `localStorage` under `quizzivy.sidebar` and the sidebar never collapses by itself. Below 768px it is a 272px drawer over the page that traps focus and closes on every navigation.
+- **The sidebar** groups the destinations as the deck does (Home, Calendar, Messages; Teaching: Assignments, Grading, Classes, Students, Attendance; Content: Tests, Shared with me, Question bank, Media, Vocabulary (R10); Insights: Gradebook, Reports, since R9), each shown only to a user with the permission its list operation declares. Messages carries a lime count of unread messages and Shared with me a muted count of what is shared with the caller, both from `GET /teacher/summary` (99+ above 99); the collapsed sidebar draws no count. From 768px it is in the page's flow, 248px expanded or 60px collapsed (icons, the label as the name, no badge), as the user last chose; the choice is kept in `localStorage` under `quizzivy.sidebar` and the sidebar never collapses by itself. Below 768px it is a 272px drawer over the page that traps focus and closes on every navigation.
 - **Layout by content width, not viewport.** `<main>` is the scroller; a page lays itself out by the width of its content area (`useContentWidthAtLeast`, `useContentBand`), so collapsing the sidebar can widen a page into its next layout. The only viewport breakpoint is the shell's 768.
 - **One outlet at every width**, so a page keeps its state across 768. A route change returns `<main>` to the top and moves focus to it; a change of a parameter alone does neither.
 
@@ -2499,6 +2565,7 @@ flat results/reviews keep their existing payload and require no group reader.
 | `/teacher/shared-with-me` | Shared with me | The tests and question sets shared with the caller, newest grant first, under All, Tests and Question sets with counts, a search on the name and the owner, the owner (marked "Account disabled" when it is), the access pill and the date. Open, Make a copy (for a holder of the kind's write permission) and Remove from my list, which leaves the owner's grant list (R7). |
 | `/teacher/messages`, `/teacher/messages/class/:classId`, `/teacher/messages/student/:studentId`, `/teacher/messages/colleagues/:colleagueId` (F2) | Messages | The thread list (All, Classes, Direct and, since F2, Colleagues, with a search that also offers students and colleagues to write to first, and New message) beside one open thread (R7 and F2, below). |
 | `/teacher/question-bank/groups`, `/teacher/question-bank/groups/:id` | Group bank/editor | Independent complete-group copies, materials and member editing, shared recording policies, revision-safe autosave and account-scoped local recovery. |
+| `/teacher/vocabulary`, `/teacher/vocabulary/:id` | Vocabulary (R10) | `content.questions.write`. The caller's word lists as cards; a list has its words (how each is going, its recording, a bulk move, progress reset and delete) and its classes with their students. Words come one at a time, from pasted text or a CSV or XLSX file with a preview that writes nothing, or from a text through the AI assistant. A class that has the list cannot be ticked again in the assign dialog, so its settings change only where they are edited. Figures about students need `people.students.read`. |
 | `/teacher/media` | Media library | Uploaded audio/images: name, duration, size, where used. Rename, replace with the same kind, set an audio file's default play limit (§11.1). Delete blocked if referenced by any published version. |
 | `/teacher/assignments` | Assignments list | Test, targets, window, status, `submitted/total`, flagged count. A flexible assignment carries a "Linh hoạt" chip (F1). |
 | `/teacher/assignments/new`, `/teacher/assignments/:id/edit` | Assignment wizard | Test, students, schedule, rules: the mode, duration, attempts, shuffle, review options, integrity policy (§10.3) and the note to students. Starts from the teacher's assignment defaults. The Schedule step asks the mode (F1, "Kiểu làm bài": "Nghiêm ngặt", the default, or "Linh hoạt"). Under flexible it does not ask the time limit, and the Rules step draws "Rời khỏi bài" as one sentence on what is recorded and who is told, with no limit and no "Khi vượt giới hạn"; fullscreen, copy and paste and the seconds an absence needs stay, and the draft keeps and sends the time limit and the leaving rule it holds, unapplied. Since R9 the Schedule step ends with the Gradebook group (DG-93): "Tính là", Bài kiểm tra (the default) or Bài tập, and "Trọng số", 0 to 100 in steps of 5 (default 10), whose hint says that 0 keeps it out of the final grade; the aside's last row is Sổ điểm, "Bài kiểm tra · 10%". |
@@ -2695,12 +2762,12 @@ A path under `/admin/*` that is none of these is a teacher address from before R
 `StudentLayout` is the deck's student shell: a 60px top bar, no sidebar,
 safe-area padding, and one route outlet that stays mounted at every width. It
 branches at 768px. From 768 the bar holds the destinations beside the logo
-(Home, Classes and, since R9, Grades). Below 768 they are a bottom tab bar
+(Home, Classes, Learn since R10 and Grades since R9). Below 768 they are a bottom tab bar
 (Home, Classes, Grades, Me), and a
 detail screen (the intro, the result, Settings) swaps the logo for a back arrow
 and its title and hides the tabs. A destination whose module has not shipped is
 absent: Learn, Grades, Messages and the bell in v0.9.0; Grades is on since R9,
-and Learn stays absent until R10. Home's item carries a
+and Learn since R10. Home's item carries a
 badge, the papers still to do that close within seven days (DG-82). Since R7
 the bar has a Messages button before the bell, lit while Messages is open, with
 the count of unread messages from `GET /me/summary` (`unreadMessages`); the
@@ -2724,6 +2791,10 @@ The student's routes are at the root of the student host, and of an origin that 
 | `/classes` | Student | The classes joined, as cards: name, teacher (with photo), its timetable line (R8: "T2 · T4 · T6, 18:00 · Phòng 2" from its weekly sessions, else its label, then its room; no line when it has none of them), and "Next", the paper that comes next in that class. Beside the teacher, a message button ("Nhắn cho {name}") opens the direct thread with them (R7). A card is not a link, and nothing here leaves a class. Two actions: "Tuần này" (This week, R8) and "Tham gia lớp", which opens the Join dialog (§6.2). |
 | `/week` | Student (detail) | This week (R8, DG-81): the student's week from `getStudentWeek`, at most 820px, with "← Lớp" back to Classes (the bar's back arrow below 768). One row per day, the date in a circle filled for today: sessions with the room and length or the date's note, a cancelled one struck through reading "Đã huỷ"; due tests tinted amber, opening the intro; "Không có lịch" on an empty day. No week navigation; `?start=` is honoured and an invalid one ignored. A skeleton, "Tuần này không có lịch." for an empty week, and a failed read with Retry. |
 | `/grades` | Student | Grades (R9, DG-81, DG-97): every result the student handed in, by class, with the average and a tile per skill, from `getStudentGrades` (below). A root destination, at most 960px. |
+| `/learn` | Student | Learn (R10): the courses of the student's classes with what comes next, the word lists with what is known, today's words and the days practised. A part with nothing in it is not drawn. |
+| `/learn/courses/:id` | Student (detail) | A course (R10): its units, what a closed one waits for, and its lessons. A closed lesson is text and cannot be pressed. |
+| `/learn/lessons/:id` | Student (detail) | A lesson (R10) of any of the five kinds, with "Mark as done" where §7.5 asks for it, and the next lesson. A closed lesson says what comes first and shows none of its content. |
+| `/learn/flashcards` | Student (detail) | Flashcards (R10, §7.4): the front, then the back with four grades. Space turns the card, 1 to 4 grade it, Z takes the last grade back, R reads the word. Grades are held until the next one and sent in order. |
 | `/messages`, `/messages/class/:classId`, `/messages/teacher/:teacherId` | Student (detail) | Messages (R7, D17): the student's direct threads and the announcement channels of their current classes that are not archived and have a post, newest first, with unread counts. A direct row and the thread's header read "Your teacher · {classes}", "Former teacher" for a teacher whose classes with the student are all left or archived, or "Teacher at the centre" ("Giáo viên của trung tâm", F2) for a staff member who does not teach them and never did, an Admin included, with no role shown. A student writes first only to the teacher of a class they are in now that is not archived, and replies in any thread a staff member started, whoever that is; a thread that exists stays open after the student leaves the class or it is archived. Text only: a student attaches nothing, and Enter sends. A class channel is read-only, with its teacher named; announcements from the teacher show their files as staff see them (§8, DG-234): pictures, PDFs and audio in the bubble, the viewer, Download. The thread polls every 10 seconds while the student is active and stops after ten idle minutes. The back arrow goes home. |
 | `/settings/:section?` | Student | Profile (default: name, email read-only, language), Sign-in (password, Google), Notifications and Appearance (theme, "Chữ lớn hơn khi làm bài"), under a segmented switcher. Notifications has one switch per update, Test due soon, Result ready and Messages from teachers (R7), each covering the app and email (DG-82), with one sentence under the card: each update that is on also reaches the student by email at their address. Every section stays mounted, so a form survives a change of section or of width. The old slugs redirect: `security` to `sign-in`, `preferences` and any unknown slug to Profile. |
 
@@ -3162,6 +3233,16 @@ do not grant a new allowance.
 
 ---
 
+### 11.6 Video (R10)
+
+- A video is a file of a lesson, never of a question. Accepted: MP4 alone, at most 95 MiB and 30 minutes. A file is a video when its `ftyp` brand may be one and it holds a picture track, so a voice memo stays audio. It is stored as it came, never transcoded.
+- The size comes from the edge: Cloudflare's Free plan refuses a request body over 100 MB (O-R10.1).
+- One upload past audio's 50 MB runs at a time on an API process; another answers `429`. The upload's read deadline is 15 minutes and its write deadline 17.
+- It plays in the browser's own player from a signed URL (§11.2), which the page renews when it runs out, going on from where the video stopped.
+- Besides the files of their tests, a student's signed URLs reach those of the lessons open to them and the recordings of the lists they practise. Any other file answers `403`.
+
+---
+
 ## 12. Design guidelines
 
 Deliberate. Do not "improve" them with trendy defaults.
@@ -3588,6 +3669,8 @@ Snapshotting into **normalized rows** rather than one `jsonb` blob keeps per-que
 **Email suppressions** (R7, `00172`, `docs/plan/20-data-model.md` §65). `email_suppressions(address, reason, provider_event_id, created_at)` lists the addresses no mail goes to: the address lower-cased and trimmed is the primary key, `reason` is `bounced` or `complained`, and the delivery's `svix-id` is unique, so a replayed event changes nothing. Only the signed webhook writes it, and only for an address an outbox row or an account holds. The dispatcher closes every due message to a listed address as failed with `SUPPRESSED` before it claims. Notification emails (R7) are outbox rows whose params hold ids only, read by the template's Preparer when the row is sent, which closes a row that is no longer true as `SKIPPED`.
 
 **Timetable** (R8, DG-92, DG-93; `00175` to `00178`, `docs/plan/20-data-model.md` §68). `terms(id, name, starts_on, ends_on, created_by, created_at, updated_at)` is the centre's terms: a name of 1 to 60 characters and two inclusive dates, never overlapping, which `terms_no_overlap EXCLUDE USING gist (daterange(starts_on, ends_on, '[]') WITH &&)` holds in the database, so two admins saving at once cannot both win (D-84). `class_session_series(id, class_id, weekday, start_time, duration_minutes, room, starts_on, ends_on, time_zone, created_by, created_at, updated_at)` is a class's weekly session: an ISO weekday, a wall-clock start, 15 to 480 minutes, a room of 1 to 60 characters or none, a first date and a last one (none for open-ended, at most 731 days after the first), and the zone of the teacher who made it (O-R8.4). `class_sessions(id, class_id, series_id, series_date, starts_at, duration_minutes, room, note, cancelled_at, created_by, created_at, updated_at)` holds a one-off session (no `series_id`), a per-date change to an occurrence (moved, another room, a note of 1 to 200 characters, cancelled), or an occurrence that has attendance; `series_date` keeps the occurrence's scheduled date when it moves, `UNIQUE (series_id, series_date)` names it, and the composite key `(series_id, class_id)` keeps it in its series' class. **A series occurrence has no row until a write needs one** (D-82): occurrences are computed for the range a screen asks for, reads never write, and a write to an occurrence with no row creates it in the same transaction. Its id in the API is `{seriesId}.{yyyymmdd}`, a one-off's is its uuid (D-83). `attendance_marks(session_id, student_id, status, marked_by, marked_at, note)`, primary key `(session_id, student_id)`, is `present`, `late` or `absent`, with a note of 1 to 500 characters; unmarked is the absence of a row, and unmarking deletes it. A class's series and sessions cascade with it, and every key of a mark is `RESTRICT`, so a class with attendance and a user with a mark are not hard-deleted (`referencedBy: attendance`, D-85); on PostgreSQL 18 such a key refuses as `23001 restrict_violation`, not `23503`. A session of an archived class that starts at or after `archived_at` is left out of every read and write; nothing is deleted, so restoring the class brings it back.
+
+**Learn** (R10, D-89 to D-93; `00183` to `00205`, `docs/plan/20-data-model.md` §62 and §72 to §74). `word_lists` and `words` are a teacher's lists, soft-deleted and deleted outright; a term is in a list once, whatever its case. `flashcard_assignments` gives a list to a class with its daily number of new words and its reminder. `word_reviews`, one row per student and word, holds the schedule (§7.4) and no history; `practice_days` holds one row per student and day. `courses`, `course_units` and `course_lessons` are a teacher's courses: a check per kind says what a lesson may hold, and what a published one must. `course_lesson_media_references` lists the files a lesson's text shows. `course_classes` gives a course to a class with its start day and pace, and `started_units` keeps open what had opened. `lesson_progress` holds the lessons finished, which the app role can only add to. `assignments.course_lesson_id` marks the assignment that delivers a test lesson, one per lesson and teacher. A class's deletion takes its assignments of lists and courses, and leaves what its students did.
 
 **Word imports** (R4, D-40, D-41; the tables are `docs/plan/20-data-model.md` §23 to §26). `word_import_drafts` gains nullable `open_action_count` and `open_confirm_count` (integers, not negative), written with the review body in the same statement, which the import history reads without parsing the body; NULL is a draft not yet assessed, not zero. `word_import_sources.format` admits `text`, and `characters` (1 to 100000) is non-null exactly for a text source (§16).
 
@@ -4123,6 +4206,46 @@ POST   /teacher/question-sets/:id/items/remove {questionIds} → QuestionSet (ow
 POST   /teacher/question-sets/:id/copy  {questionIds?} → 201 {setId, questionIds}: the caller's own copy of the set,
                                           or of the named questions, in set order
 
+# teacher: vocabulary (content.questions.write; figures null without people.students.read; R10)
+GET    /teacher/word-lists | POST       {name, level, description} → 201 WordList
+GET    /teacher/word-lists/:id | PATCH | DELETE (owner; soft; 409 while a class that is not archived has it or a
+                                          lesson uses it)
+POST   /teacher/word-lists/:id/copy     → 201 WordList, the caller's own, with no class and no progress
+POST   /teacher/word-lists/import | /teacher/word-lists/:id/import   pasted text, CSV or XLSX (2 MB, 2,000 rows) →
+                                          {listId, added, skipped, rejected, rows}; with preview nothing is written
+GET    /teacher/word-lists/:id/words?band= | POST → 201 Word; 409 for a term the list has
+PATCH  /teacher/words/:id | DELETE      a deleted word takes its review state with it
+POST   /teacher/word-lists/:id/words/bulk {action: move | reset_progress | delete, wordIds, targetListId?} → {done,
+                                          failed}; a reset reaches the students of the caller's classes only
+GET    /teacher/word-lists/:id/stats?classId=   (people.students.read) → the four bands and the hardest word
+GET    /teacher/word-lists/:id/classes  → the caller's classes that have it, archived ones last
+POST   /teacher/word-lists/:id/classes  (teaching.assignments.write) {classIds, newWordsPerDay, dailyReminder}; a
+                                          class that has it is left as it is; 409 CLASS_ARCHIVED for the whole request
+PATCH  /teacher/word-lists/:id/classes/:classId | DELETE   (teaching.assignments.write)
+GET    /teacher/word-lists/:id/classes/:classId/students?practised=&q=   (people.students.read)
+POST   /teacher/ai/words/generate       (ai.use) {text (40-8,000 characters), count: 8 | 12 | 20, level, meaningLanguage}
+                                          → {items, usage}; a suggestion only, nothing is saved
+
+# teacher: courses (content.tests.write; R10)
+GET    /teacher/courses?status= | POST  {title, level, description} → 201 Course, a draft
+GET    /teacher/courses/:id | PATCH | DELETE (owner; soft; 409 while a class that is not archived has it)
+PUT    /teacher/courses/:id/outline     the units and lessons in their new order
+POST   /teacher/courses/:id/publish     {withFinishedDrafts} → Course
+POST   /teacher/courses/:id/copy        → 201 Course, the caller's own, with a copy of each list and test it uses
+POST   /teacher/courses/:id/units       409 COURSE_FULL past 60 units (500 lessons)
+PATCH  /teacher/units/:id | DELETE
+POST   /teacher/units/:id/lessons | GET /teacher/lessons/:id | PATCH | DELETE   422 LESSON_INCOMPLETE {missing} for a
+                                          published lesson without what its kind needs; 409 TEST_NOT_PUBLISHED
+GET    /teacher/courses/:id/preview     → the published lessons, all open, as a student reads them
+GET    /teacher/courses/:id/classes     → the caller's classes that have it, with their figures
+POST   /teacher/courses/:id/classes     (teaching.assignments.write) {classIds, startsOn, pace: self_paced |
+                                          unit_per_week}; 409 COURSE_NOT_PUBLISHED | CLASS_ARCHIVED
+PATCH  /teacher/courses/:id/classes/:classId | DELETE   (teaching.assignments.write)
+GET    /teacher/courses/:id/progress?classId=   (people.students.read) → {students, averageCompletion,
+                                          currentUnitForMost, lastActivityAt, needAttention, lessons: [{id, done}]}
+GET    /teacher/courses/:id/classes/:classId/students?attention=&q=   (people.students.read) → each student's lesson
+                                          and why they need a look (§7.5), those who do first
+
 # teacher: sharing (content.share, except Shared with me: workspace.teacher; R7)
 GET    /teacher/directory/teachers?q=&limit= → {teachers}: at most 10 colleagues whose role opens the teacher
                                           workspace, disabled ones flagged, never the caller, a student or an
@@ -4421,6 +4544,16 @@ POST   /app/attempts/:id/submit         idempotent; 409 if already closed; 409 D
 GET    /app/attempts/:id/result         → Attempt + review policy + sections + questions,
                                           each question naming its sectionId
 GET    /app/media/:assetId/url          → short-lived signed URL
+GET    /app/flashcards                  → {dueToday, minutes, nextDue, lists, streak} (R10)
+GET    /app/flashcards/session?listId=|lessonId= → {cards (50 at most), remaining}; due words first, then new ones
+POST   /app/flashcards/reviews          {reviewId, wordId, grade: again | hard | good | easy, lessonId?} → {dueAt,
+                                          intervalDays, known}; a reviewId sent again changes nothing
+GET    /app/courses                     → the courses of the student's classes, with what comes next (R10)
+GET    /app/courses/:id                 → StudentCourse: units and lessons with their state, and what a closed unit
+                                          waits for
+GET    /app/lessons/:id                 → StudentLesson; 409 LESSON_LOCKED names what comes first and holds none of
+                                          the lesson
+POST   /app/lessons/:id/complete        → {done, total, next}; a reading, a video or a listening lesson, else 400
 GET    /app/messages/threads            → {threads}: the student's direct threads and the channels of their current,
                                           non-archived classes that have a post (R7, learning.take_tests)
 GET    /app/messages/teachers/:teacherId?before=|after=&limit= → {teacher {id, name, avatarUrl, classNames, former,
@@ -4474,7 +4607,7 @@ a body string, a body member name, a query parameter or a path segment (v0.83).
 - **Limits per signed-in user.** The seven suggestions and the console writes 10 a minute and 100 an hour, the bank clean-up 3 an hour, the credit request 5 an hour, and the two reads (`getAiUsage`, `getAiCredits`) 60 a minute and 600 an hour.
 - **Notifications.** Three kinds join the nine, all for the teacher's bell and none with a switch: `ai.allowance_warning` (once a month, when use crosses the warning share), `ai.credit_request` (to every holder of `ai.credits.manage`) and `ai.credit_request.decided`. Their params are `used`, `allowance`, `credits`, `teacherName` and `decision`.
 
-**Notifications** (R4). `GET /me/notifications`, `POST /me/notifications/read`, `GET /me/summary` and the switches (five in R4, seven since R7) are the caller's own and need only `self`. A notification is a `kind` and its `params`; the server sends no sentence and the reader's console words it. Fourteen kinds exist: for a teacher `attempt.submitted`, `attempt.flagged`, `assignment.closing`, `class.joined`, `join_codes.rotated`, the three AI kinds above, `content.transferred` (T-R5.10) and `class.teacher_changed` (T-R5.11), and for a student `assignment.opened`, `assignment.due_soon`, `assignment.extended` and `result.ready`. Five switches govern seven of them: `attempt.submitted`, `attempt.flagged`, `assignment.closing` and `result.ready` each their own kind, and `assignment.due_soon` the student kinds `assignment.opened`, `assignment.due_soon` and `assignment.extended`. `class.joined`, `join_codes.rotated`, the three AI kinds, `content.transferred` and `class.teacher_changed` have none. A switch that is off writes nothing. A list is newest first, 20 by default and 50 at most, and is the only keyset list in the contract (`before`); every other list is offset-paginated (O-20). `audience` (v0.79) narrows a list, a count and a marking to one console's kinds.
+**Notifications** (R4). `GET /me/notifications`, `POST /me/notifications/read`, `GET /me/summary` and the switches (five in R4, seven since R7, eight since R10) are the caller's own and need only `self`. A notification is a `kind` and its `params`; the server sends no sentence and the reader's console words it. Fourteen kinds exist: for a teacher `attempt.submitted`, `attempt.flagged`, `assignment.closing`, `class.joined`, `join_codes.rotated`, the three AI kinds above, `content.transferred` (T-R5.10) and `class.teacher_changed` (T-R5.11), and for a student `assignment.opened`, `assignment.due_soon`, `assignment.extended` and `result.ready`. Five switches govern seven of them: `attempt.submitted`, `attempt.flagged`, `assignment.closing` and `result.ready` each their own kind, and `assignment.due_soon` the student kinds `assignment.opened`, `assignment.due_soon` and `assignment.extended`. `class.joined`, `join_codes.rotated`, the three AI kinds, `content.transferred` and `class.teacher_changed` have none. A switch that is off writes nothing. A list is newest first, 20 by default and 50 at most, and is the only keyset list in the contract (`before`); every other list is offset-paginated (O-20). `audience` (v0.79) narrows a list, a count and a marking to one console's kinds.
 
 *Who is told, and when.* A notification is written after the change that caused it has committed, under a budget of its own that the end of the request does not cancel; a failure is logged and never fails the request. The teachers are the assignment's creator and the teachers of a target class the student belongs to (`visibility.PaperReaders`, the rule that lets a teacher see a paper, read the other way), each once, so a teacher of another class is told nothing about this student. `attempt.submitted` merges the papers handed in on one assignment into one notification per fifteen minutes, a timed-out paper being a hand-in; `attempt.flagged` is written once, when the integrity policy flags a paper, and never for a teacher's own flag or under `warn`; under a flexible assignment (F1) the first counted absence flags the paper, and each later counted absence on a flagged flexible paper writes the notice again with the new `focusLost`, under a key of its own for each quarter of an hour on the clock (`flagged:<attemptId>:<bucket>`), so a teacher holds at most one such notice per attempt for each quarter of an hour, which each later absence in it updates and marks unread again; `class.joined`, which has no switch, on a join by code; `join_codes.rotated` by the start-up rotation (§6.1), which R5 removed (T-R5.1): the kind stays so that what it wrote still reads, and nothing writes it now. The student is told `assignment.extended` when `notify` is true on an extension (everyone whose close it moved) or on an override that moves a close (those it gave time past the assignment's own close), and `result.ready` when a teacher finishes grading and the review policy shows the score at that moment; a `result.ready` notification carries the title and the attempt, never a score. *Due-time items.* `GET /me/summary` and `GET /me/notifications` first write what the passing of time has earned the caller, at most once in five minutes per caller in the serving process; there is no timer and no job. A moment older than seven days is not made up, a row the caller already holds is left as it is, read or not, and a switch that is off writes nothing. For a student: `assignment.opened` (when the assignment opened or was published, whichever is later), `assignment.due_soon` a day and an hour before the student's own close (an override and an early close included) while they have handed nothing in and have an attempt left and the test was available at that moment, and `result.ready` at the close of an `after_close` release for a paper with nothing waiting for a mark. For a teacher: `assignment.closing` an hour before the assignment's close, with the number of students they reach who have not handed in and whose own close is the assignment's. A close that moves earns its reminders again.
 
@@ -4501,6 +4634,10 @@ a body string, a body member name, a query parameter or a path segment (v0.83).
 **Question types (R6).** Every change is additive (D-062), so R6 adds no contract step for R7. `QuestionType` gains `tfng`, `matching` and `essay`. The bank's `QuestionInput` takes `selectCount` (a multiple choice), `maxWords` (a short answer), `matchAllowReuse` and `matchItems` (`{text, correctOption}`, the option by its index in the same request; matching) and `rubric` (`{label}`, at most six; an essay), and refuses each on any other type with `400 VALIDATION_FAILED`; the teacher reads them back with ids and, for an item, its `key` and `correctOptionId`. Keys are labels the server derives from the stored ordinal (`shared/matchkey`: choices i to xii, items A to T; D-063). The student projection (`StudentQuestion`) carries `selectCount`, `maxWords` and `matchAllowReuse` as rules, and `matchItems` as `{id, key, text}` only: no `correctOptionId` and no rubric before submission. `tfng` and `matching` options keep their authored order whatever `shuffleSeed` says. A matching answer is `{type: 'matching', pairs}`; the autosave refuses it on another type. `ResultQuestion` adds `correctMatches` (`{itemId, optionId}`, under `review.showCorrectAnswers`), and `band` and `criteria` (`{id, label, band}`, under `review.showScore`, once the essay is graded), each absent otherwise; `AttemptScore` adds `band` (every scored question a graded essay) and `gradedBy {name}` (the student's result only, D-072, D-074). `POST /teacher/attempts/{id}/grade` takes, for an essay, a `band` or `criteria` (`{criterionId, band}` for each criterion) and no `points`, and answers a mark that does not fit its question with `422` `GRADE_NEEDS_BAND`, `GRADE_CRITERIA_INCOMPLETE`, `GRADE_NEEDS_POINTS` or `GRADE_BAND_NOT_ALLOWED`. Images and audio inside a prompt or an explanation (DG-109, D-064): `StudentQuestion.promptAssets` and `ResultQuestion.promptAssets` sign a prompt's images, `ResultQuestion.explanationAssets` an explanation's media only under `review.showExplanations`, and no other student operation signs them. An engine older than R6 shows a question of a type it does not know as the reload block, so an old tab is asked to reload.
 
 **Sharing (R7).** A grant is a `ShareGrant`, its grantee and access; a recipient sees the content's `access` and `owner` on `Test`, `QuestionSet`, `AdminQuestion` and `SharedWithMeItem`. Another teacher's content without a grant answers exactly as a missing id, on every operation and in every body slot the contract names (`resourceId`, `setId`, `forTestId`, `questionIds`). The actions by level: read (detail, builder, versions, preview, diff, the test's own groups, assign) for Can use; also autosave, questions and groups, restore as draft, make default and publish for Can edit; delete, archive and restore, duplicate by reference, delete a version and share for the owner and `scope.all` only. A Can-edit publish is recorded as the publisher's (`publishedBy`) and tells the owner. A revoked grant leaves every read that starts from an assignment working (monitor, grading, results, export, item analysis, the student's result), because an assignment reaches its version through its own scope. An AI operation answers a reader's shared test or question as missing. `transferUserContent` moves question sets with the questions (`moved.questionSets`) and deletes the grants whose grantee now owns what they name; `AdminUserDetail.ownedContent` names no set (O-R7.13).
+
+**Sharing in R10.** `word_list` and `course` join the kinds of a grant. A grant on a course also lets the recipient read and assign what its published lessons use: its word lists, its files and the published versions of its tests. A test's draft stays a 404 through a course, and a write to a test or a list still needs a grant on it. Ending the grant changes no class that has the course. A copied course holds the drafts of its tests, so a copied test lesson is a draft until its test is published.
+
+**The practice reminder (R10).** `practice.reminder` is an item in the student's app, with no email: from 19:00 in their time zone, when one of their classes has a list with the reminder on, the student keeps the switch on, words are due and none was graded that day. It is written when the student reads their notifications, like the other due-time items.
 
 **Messages (R7, F2).** A direct thread is addressed by its counterpart (`students/{studentId}` for staff, `teachers/{teacherId}` for a student, `colleagues/{colleagueId}` between two staff members, F2) and has no id of its own; its row is created by the first post. Since F2 a staff member may read a thread with a student they have a thread with, or with any account that passes the student predicate and is not anonymised, and write to one while it is enabled (`messaging-peer`); teaching the student, a tie and having created the account no longer decide it, `scope.all` plays no part, and anyone else (a disabled account or a staff account with no thread, an anonymised account, the caller) answers as a missing id. Naming a student opens the caller's own thread with them, never another staff member's, the Admin's included (D17). `StudentRow.canMessage` and `ClassMember.canMessage` give the same answer per row, true for every enabled student. `otherClassNames` on a staff thread row, its peer and a recipient names the student's current classes that are not archived and that the caller does not teach, never an id. A student may write first only to the teacher of a class they are in now that is not archived, and replies in any thread a staff member started. A thread that exists stays readable and open to both after the student leaves the class. A colleague (`messaging-colleague`) is a staff member the caller has a thread with, or any enabled account that opens the teacher workspace (`limits.TeacherRole`) and is not a student, an anonymised account or the caller; an account that opens only the Admin console is not one. A colleague thread is one per pair, readable by its two members only, with no attempt cards and no "Seen by"; a post needs the colleague enabled and still in the workspace, else `409 MESSAGING_NOT_ALLOWED`, and a colleague who left the workspace while enabled reads `disabled: false` with `canPost: false`. `listColleagueThreads` answers under `threads` and `getColleagueThread` under `messages`, as R7's list and thread do, not `items`: a thread is in both members' lists, so neither declares `x-resource-list`. The client merges the two lists in All. `listMessageRecipients` (the picker) lists the students a post would reach, or the colleagues, by name then id, with at most one students' filter; its cursor names a row and reads it again only while the audience lists it. A colleague row and a colleague's thread carry the name, the photo, `roleName` and `roleBuiltinKey` (so a built-in role is shown by its localised name, as `CurrentUserRole`'s is) and `disabled`; never an email, which is narrower than `searchTeacherDirectory`. The recipients finder and the colleague list and thread are limited to 60 reads a minute per user, and colleague posts to 30 a minute and 500 a day of their own. A class channel is readable by anyone whose class scope reaches the class and by its current members; only `postClassAnnouncement` posts there. Pages are keyset by message id (`before` for older, `after` for the poll, never both), returned oldest first; `latestId` is the thread's newest message whatever the page. A post locks its thread before its id is made, so a thread's ids follow commit order. A student's answers are their own schemas (`StudentMessage`, `MessageSender`): no `side`, `seenBy`, `contextEvents`, member count or email, which the web's and the API's contract tests assert. `StaffDirectThread.contextEvents` are the student's flagged attempts on assignments whose papers the reader sees, from 24 hours before the thread's first message. A file is named by the post that sends it (`attachmentId`, a file the sender uploaded and nobody has sent); its type comes from its content, a Word file with macros is refused, and an image over 10000 × 10000 pixels is refused before decoding. Either member of a colleague thread attaches a file as a staff member does in a student's thread; the staff download decides by the thread's kind, and the student download never opens a colleague thread's file. A colleague's message rings the other member as `message.received` (`msg:{conversation}`, target `colleagueId`) and emails them under the same switch, wait and dedupe, naming no class and linking to `/teacher/messages/colleagues/{colleagueId}`. Nothing in messaging writes an audit row. The data export's `messages_summary.csv` holds counts and dates per conversation (`staff_id`, `student_id` for a direct thread, `class_id` for a channel, and, appended at the end of the row since F2, `colleague_a_id` and `colleague_b_id` for a colleague thread), never a message. D16's anonymisation deletes an account's direct and colleague threads.
 
