@@ -245,8 +245,9 @@ web/               quizzivy-web
                    student's Grades at /grades (pages/student/, R9), and features/reports
                    the teacher's Reports (R9); features/vocabulary is the teacher's word
                    lists, features/learn the student's Learn, Course, Lesson and Flashcards
-                   pages and Home's Practice card, and features/learning what both sides
-                   draw of a lesson and a word (R10); lib/i18n/schedule.ts is the one
+                   pages and Home's Practice card, and features/learning the teacher's
+                   Assign dialog, class table and class progress, which word lists and
+                   courses share (R10); lib/i18n/schedule.ts is the one
                    formatter of slots, schedule lines, weeks, days and times for every
                    schedule surface
   tests/           units/ integration/ e2e/ support/ -- see web/tests/README.md
