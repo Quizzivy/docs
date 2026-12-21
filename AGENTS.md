@@ -244,7 +244,8 @@ web/               quizzivy-web
                    Gradebook, its export dialog and term menu (pages/teacher/) and the
                    student's Grades at /grades (pages/student/, R9), and features/reports
                    the teacher's Reports (R9); features/vocabulary is the teacher's word
-                   lists, features/learn the student's Learn, Course, Lesson and Flashcards
+                   lists, features/courses the teacher's Courses, a course and the lesson
+                   editor, features/learn the student's Learn, Course, Lesson and Flashcards
                    pages and Home's Practice card, and features/learning the teacher's
                    Assign dialog, class table and class progress, which word lists and
                    courses share (R10); lib/i18n/schedule.ts is the one
