@@ -177,6 +177,9 @@ sizes, file names and list of budgets.
 ---
 
 ### T-5.8 — Language review and release
+
+**The language half is done in R11** as T-R11.13 (Quizzivy/web#265). The release half is T-R11.14.
+
 **Depends on:** T-5.7, T-5.6, T-5.5, T-5.4, T-5.2
 **Touches:** `web/src/lib/i18n/`, `docs/`
 **Size:** M

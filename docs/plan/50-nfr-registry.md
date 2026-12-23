@@ -133,7 +133,7 @@ at the end says how much is covered and what the next round is.
 | NFR-I02 | Server error messages are localised by `Accept-Language`, `vi` default | overview §7 | 🟡 | Every `message`: `httpx/language.go` (`Text`, `TextFor`), held for every transport by `server/internal/core/tests/messages_test.go`. The per-field sentences in `details` are a vi/en pair (`validation.Field.English`, D-009) in the question bank, held by `TestNoDomainMessageIsVietnameseOnly` for every module on its list; the other modules' field sentences and the publish violations are Vietnamese only until they join it (#284) |
 | NFR-I03 | Store UTC, render `Asia/Ho_Chi_Minh` everywhere, through one module | #68 | ✅ | `lib/i18n/datetime.ts`, `datetime.test.ts` |
 | NFR-I04 | Search is accent-insensitive on both sides (`pg_trgm`, client `fold`) | §13.8, D-11 | ✅ | Trigram index; `lib/fold.ts` |
-| NFR-I05 | A native review of every `vi` string, prioritising join, integrity and intro copy; layouts hold with the longest strings | T-5.8 | ⬜ | Not done |
+| NFR-I05 | A native review of every `vi` string, prioritising join, integrity and intro copy; layouts hold with the longest strings | T-5.8 | 🟡 | T-R11.13 (Quizzivy/web#265): the owner approved the wording of joining, the test, integrity, the result, signing in, quizzivy.com, flashcards, courses, the roles and the emails, and those screens were looked at from 360 px. The other 5,400 strings, mostly the teacher's and the Admin's pages, have not been read one by one |
 
 ## I. Compatibility
 
