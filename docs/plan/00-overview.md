@@ -10,6 +10,7 @@ Spec sections are referenced by number and never restated.
 **Current programme: Phase R, the redesign** — [overview](70-redesign-overview.md),
 releases R1–R11 in `71-r1.md` … `81-r11.md`, design gaps in
 [`docs/design/gaps.md`](../design/gaps.md).
+What comes after v1.0 is in [82-after-v1.md](82-after-v1.md).
 
 Previous milestone: [Word exam import](17-word-import.md), with a separate
 [teacher UX plan](18-word-import-ux.md) and the supplied
