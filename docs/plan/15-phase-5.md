@@ -37,6 +37,9 @@ T-5.1 is the one feature task, deferred out of Phase 3.
 ---
 
 ### T-5.2 — Verify rate limits and re-run the leak review
+
+**Done in R11** as T-R11.10 (Quizzivy/api#198). The task below is kept as written, for the record.
+
 **Depends on:** T-1.7, T-1.8
 **Touches:** `server/internal/ratelimit/`, `web/tests/e2e/`
 **Size:** M
@@ -81,6 +84,9 @@ T-5.1 is the one feature task, deferred out of Phase 3.
 ---
 
 ### T-5.4 — Performance budgets and bundle verification
+
+**Done in R11** as T-R11.12b (Quizzivy/web#277). The task below is kept as written, for the record.
+
 **Depends on:** T-4.11
 **Touches:** `web/`, CI
 **Size:** M
