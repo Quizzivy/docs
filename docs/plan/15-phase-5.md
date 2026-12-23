@@ -61,6 +61,9 @@ T-5.1 is the one feature task, deferred out of Phase 3.
 ---
 
 ### T-5.3 — Accessibility pass
+
+**Done in R11** as T-R11.11 (Quizzivy/web#263). The task below is kept as written, for the record.
+
 **Depends on:** T-4.11
 **Touches:** `web/src/`
 **Size:** L
