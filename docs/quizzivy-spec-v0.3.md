@@ -3,6 +3,10 @@
 **Version:** 0.129 · **Owner:** Thuong · **Audience:** AI coding agent + future contributors
 **Scope:** web frontend (admin + student portals) and the PostgreSQL data model. Go backend implementation is a separate spec; the API surface in §15 is the contract both sides implement.
 
+**Changes pending (R11, v1.0.0)**
+
+- Quizzivy/web#4 §5.2 §5.4 A sign-out signs out the browser's other tabs of that host, once the server has answered it.
+
 **Changes since v0.128**
 
 R10, Learn (`docs/plan/80-r10.md`): word lists and flashcards, courses and lessons, and video as a media kind.
@@ -1763,8 +1767,17 @@ A user may have both. Linking rule: a Google sign-in whose ID token carries `ema
     - After the user's own sign-out, that tab's guard sends a visitor to
       `/login` without `next` until its next sign-in. The marker is in memory,
       so a reload does not preserve it. An expired session keeps its return
-      path. A second tab left open after sign-out can still offer `next`
-      through its expired-session card; that path remains unresolved.
+      path.
+    - The browser's other tabs of that host sign out with it (Quizzivy/web#4):
+      a `BroadcastChannel` message carries the user's id once the server has
+      answered the sign-out, whatever it answered. A tab that holds that user
+      goes to `/login` without `next`, says why, and removes what it wrote for
+      that user in the browser; a tab that holds nobody or somebody else does
+      nothing. Text typed there and not saved goes with the page, as the drafts
+      on the computer do at any sign-out. A sign-out the server never answered (no connection) tells
+      nobody: the session is still alive, and a tab with a paper open may hold
+      answers waiting to be sent. A tab reloaded, or restored by the browser,
+      after the sign-out still offers `next`.
   - "Đăng nhập" clears the session, keeps the answer drafts, and goes to `/login?next=<path>`.
   - While that overlay is up, a 401 returns to its caller without another refresh.
 - A refresh that **fails without refusing** (a network failure, a 408, a 503 or another 5xx) is not a lost session. Waiting requests fail retryably and nobody is signed out.
@@ -1806,7 +1819,7 @@ A user may have both. Linking rule: a Google sign-in whose ID token carries `ema
   - A v0.9.x address under `/admin/*` that is not a console route redirects to the same path under `/teacher`, in any letter case, keeping its query and hash (`/admin/classes/:id` to `/teacher/classes/:id`, `/admin/settings/profile` to `/teacher/settings/profile`); `/admin/assignments/:id/attempts` and `/teacher/assignments/:id/attempts` go to the assignment's Students tab. The redirect is the web's and stays, for the teacher's own bookmarks: it does not depend on the server's v0.7.0 alias, which v0.12.0 removes (T-R5.36), and no release is planned to remove it.
   - `learnsOnly` (the student app is the user's only workspace) keeps v0.7.0's rules on `/join` and the Settings role label (§6.2).
 - `mustChangePassword: true` → all routes redirect to `/change-password`. Google-only users never hit this.
-- Logout: `POST /auth/logout` (revokes refresh token), clear store, `queryClient.clear()`, → `/login`. The server revokes the family under a budget of its own, ten seconds, that the end of the request does not cancel: a tab closed or a connection lost during sign-out still ends the session, whose cookie stays in a browser that never saw the answer. A refresh does the opposite and runs on the request's own context (`docs/plan/30-risks.md` R-06).
+- Logout: `POST /auth/logout` (revokes refresh token), clear store, `queryClient.clear()`, → `/login`, and the browser's other tabs follow (§5.2). The server revokes the family under a budget of its own, ten seconds, that the end of the request does not cancel: a tab closed or a connection lost during sign-out still ends the session, whose cookie stays in a browser that never saw the answer. A refresh does the opposite and runs on the request's own context (`docs/plan/30-risks.md` R-06).
 - The frontend applies accepted server locale/theme/display zone/larger
   text over browser mirrors, with omitted defaults `vi`/`light`/`Asia/Ho_Chi_Minh`/false
   and no default-materialization PATCH. Anonymous choices remain local until a sign-in
