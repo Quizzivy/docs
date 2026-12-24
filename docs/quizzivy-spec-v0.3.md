@@ -1,11 +1,19 @@
 # Quizzivy — Frontend Portal & Data Model Specification
 
-**Version:** 0.129 · **Owner:** Thuong · **Audience:** AI coding agent + future contributors
-**Scope:** web frontend (admin + student portals) and the PostgreSQL data model. Go backend implementation is a separate spec; the API surface in §15 is the contract both sides implement.
+**Version:** 1.0 · **Owner:** Thuong · **Audience:** AI coding agent + future contributors
+**Scope:** the web app (the teacher's, the Admin's and the student's consoles), the landing site, the rules the Go server enforces for them, and the PostgreSQL data model. The API contract is `api/openapi.yaml`, published from `Quizzivy/sdk`; §15 says what its operations are for, and where the two differ the contract wins and §15 is corrected.
 
-**Changes pending (R11, v1.0.0)**
+**Changes since v0.129**
+
+R11, v1.0.0 (`docs/plan/81-r11.md`): the hardening before 1.0, and this document read against what runs.
 
 - Quizzivy/web#4 §5.2 §5.4 A sign-out signs out the browser's other tabs of that host, once the server has answered it.
+- T-R11.2 §5.9 The landing site has a picture for when its link is shared, and the app's two hosts answer `X-Robots-Tag: noindex`.
+- T-R11.10 §6.5 §14 Every limit is driven past each of its windows by a test, which found `Retry-After` rounded down; it is rounded up. What each open operation tells a stranger is written down in a file a test compares.
+- T-R11.11 §12 §14 Every page is scanned against WCAG 2.2 A and AA in both themes, and an attempt, a flashcards session, the gradebook and the Landing are walked by keyboard alone.
+- T-R11.12b §2 §14 Each route has a budget for the JavaScript it downloads.
+- T-R11.13 T-R11.15 §8 §9 §12 The Vietnamese strings were read through and corrected, and every route was opened at 360 and 1280 px loaded, loading, failing and empty: a date in another year names its year, a score takes a comma, a course's tests name their course in the assignments list, and every page names the browser's tab.
+- T-R11.14 The document read against the code and the contract. Written in: the four addresses (§2, §4), the consultation requests on the Landing, in the Admin console and in the database (§6.5, §8, §9.1, §13.3, §15), the Landing's type scale and breakpoints (§12), the operations of the contract §15 had left out, and the releases as they shipped (§16). Corrected: what the text still called pending, not yet enabled or for a later release and has shipped (§1, §7, §11.5, §12, §16), the repository's layout (§3), and where the nightly sweep runs (§13.3).
 
 **Changes since v0.128**
 
@@ -1629,19 +1637,21 @@ R1, "Foundations and front door" (v0.7.0, `docs/plan/71-r1.md`):
 
 ## 1. Product context
 
-Quizzivy is a web app supporting a private English-teaching practice. Students take tests assigned by their teacher; the teacher/admin builds tests, assigns them, monitors attempts, grades open answers, and reviews results.
+Quizzivy is a web app for a private English-teaching centre. Its teachers build tests, assign them to their classes, watch attempts, grade the open answers and read the results; they keep word lists, courses, a timetable, attendance, a gradebook and messages beside them. Its students join a class with a code, take its tests and see how they did. Its Admin runs the centre: accounts, roles, settings, usage and the log of what was done.
 
-**v1 ships one capability end-to-end: test-taking.** Later versions add vocabulary practice, homework, pronunciation drills, and class management. v1 must not paint us into a corner for those, but must not build them either.
+**This document describes v1.0 as it runs.** The product began as test-taking alone (phases 0 to 4) and grew by releases (§16). What may come after 1.0 is `docs/plan/82-after-v1.md`, and is no part of this document until it ships.
 
 ### 1.1 Personas
 
 | Persona | Built-in role | Description |
 |---|---|---|
-| Owner | Admin | Runs the practice and teaches in it. Holds every permission ("Take tests" only when turned on) and reaches every teacher's data (`scope.all`). Works in the teacher console, and from R5 in the Admin console too. **Desktop/tablet only.** |
-| Teacher | Teacher | Builds tests, manages students and classes, grades, reads results, over the classes and content they own. **Desktop/tablet only.** Data-dense UI is fine. |
+| Owner | Admin | Runs the practice and teaches in it. Holds every permission ("Take tests" only when turned on) and reaches every teacher's data (`scope.all`). Works in the teacher console and in the Admin console. Designed for a desktop or a tablet. |
+| Teacher | Teacher | Builds tests, manages students and classes, grades, reads results, over the classes and content they own. Designed for a desktop or a tablet; data-dense UI is fine. |
 | Student | Student | Joins a class with a code, takes assigned tests, sees own results. Often on a phone. Needs a calm, focused UI. |
 
-Roles are data (`app.roles`), one per user (`users.role_id`). The four built-in roles are Admin, Teacher, Assistant and Student; their grants from the permission catalogue are in `docs/plan/70-redesign-overview.md` §4.1, and §5 says how they are enforced. The Assistant role exists with the deck's grants; until the deck draws class staff, no class has an assistant and no role picker offers the role (D14, 70 §1). No screen creates a role or a staff account before R5.
+Every page of the two staff consoles also opens on a phone, from 360px, without scrolling sideways (T-R11.15); the work they are made for is done on a wider screen.
+
+Roles are data (`app.roles`), one per user (`users.role_id`). The four built-in roles are Admin, Teacher, Assistant and Student; their grants from the permission catalogue are in `docs/plan/70-redesign-overview.md` §4.1, and §5 says how they are enforced. The Assistant role exists with the deck's grants, but v1.0 has no class staff: no class has an assistant and no role picker offers the role (D14, 70 §1; `docs/plan/82-after-v1.md`, T-V12.8).
 
 **Sharing between teachers** (D4, R7). Every piece of content has one owner, and an owner can share a test or a question set with other teachers, each recipient getting **Can use** (read it, preview it, assign it to their own classes, make a copy) or **Can edit** (also change the draft and publish). A recipient finds it under Shared with me. Grantees see what the owner sees, the draft and every version; the owner stays the author, and a co-editor's publish is recorded as theirs. A co-editor's edit never silently changes another test: an edit to a bank question its owner uses elsewhere becomes a copy for this test (§8). Stop sharing ends the grant and nothing else, so classes keep the assignments and results they made with it. Media is not shared on its own.
 
@@ -1650,21 +1660,21 @@ Roles are data (`app.roles`), one per user (`users.role_id`). The four built-in 
 ### 1.2 Goals (v1)
 
 1. A student can join a class and complete an assigned test on a phone without losing work on refresh, tab close, or brief network loss.
-2. The admin can author a test with mixed question types — including listening — in under 15 minutes without reading docs.
+2. A teacher can author a test with mixed question types — including listening — in under 15 minutes without reading docs.
 3. Every attempt is reviewable: answers, timing, score breakdown, and an integrity timeline.
-4. Codebase is structured so the next feature (e.g., vocabulary sets) is a new folder under `features/`, not a rewrite.
+4. Codebase is structured so the next feature is a new folder under `features/`, not a rewrite, as word lists and courses were in R10.
 
 ### 1.3 Non-goals (v1)
 
 - **Payments and subscriptions.** The AI assistant's credits (§13.10) are a budget that stops the assistant, not a payment: the product bills nobody and takes no card. What the centre spends with the provider is paid for outside Quizzivy.
 - **An AI that decides.** The assistant suggests; a teacher accepts, edits or drops. Nothing it returns is saved as a grade, a question or a comment by itself, and no AI response reaches a student.
-- **Open public sign-up.** Self-signup exists but is gated behind a class join code (§6). There is no "create an account" entry point without one.
-- **Multi-tenant / multiple schools.** One organization with several teachers. Each class, test, question, question group and media asset has an owning teacher, and each Word import its creator (§5); the Admin reaches them all. No org/tenant scoping in the schema.
+- **Open public sign-up.** Self-signup exists but is gated behind a class join code (§6). There is no "create an account" entry point without one; the landing site's form asks for a call back and creates no account (§5.9).
+- **Multi-tenant / multiple schools.** One organization with several teachers. Each class, test, question, question group and media asset has an owning teacher, and each Word import its creator (§5); the Admin reaches them all. No org/tenant scoping in the schema: a second centre is a second installation, if one ever asks (`docs/plan/82-after-v1.md`, T-DEC.1).
 - **Hard proctoring** — webcam, screen recording, screen-lock, remote inspection. §10 covers browser-signal monitoring only; see §10.5 on its limits.
 - **Audio transcoding, trimming, or waveform editing.** Upload, validate, serve. Nothing more (§11.2).
 - **Speaking/recording questions.** Students listen in v1; they do not record. That is a separate feature with its own storage, consent, and grading model.
-- **Rich analytics dashboards.** Per-test and per-student score tables only.
-- **Native mobile apps.** Responsive web only.
+- **Custom dashboards.** The Home pages, an assignment's Questions tab, the gradebook and Reports (§8) are what there is; nobody builds a chart of their own.
+- **Native mobile apps.** Responsive web only, with no installable app and no push notifications in v1.0.
 - **Real-time collaborative authoring.** Two teachers can edit one shared test (R7), but not live: a save based on a revision someone else replaced is refused and names who saved and when (§8, §15), and nothing merges edits or shows another editor's cursor.
 
 ---
@@ -1688,40 +1698,42 @@ Fixed unless Thuong approves a change. Do not swap libraries silently.
 | Google auth | Google Identity Services | Authorization Code + PKCE, exchanged server-side (§5.3) |
 | AI assistant | Anthropic's API, through the official Go SDK in `platform/anthropic` | Reached only through the ai module's `Completer` port, wired in `core`. Two tiers, fast and capable (the capable one reads images and PDF pages); each tier's model and its three prices are configuration (`AI_TIER_*`), and no model identifier is written in the code or the documents. Off unless `ANTHROPIC_API_KEY` is set. §8, §15, §16, §17 |
 | Audio | native `<audio>` element + custom React controls | No wavesurfer.js, no howler. See §11.3 |
-| Object storage | Cloudflare R2 (S3-compatible) | Audio and image assets. `aws-sdk-go-v2/s3` on the backend |
+| Object storage | Cloudflare R2 (S3-compatible) | Audio, images, lessons' videos, message files, Word imports and data exports, in private buckets. `aws-sdk-go-v2/s3` on the backend |
+| Email | Resend, through an outbox in the database | `platform/email`. Off unless `RESEND_API_KEY` is set. Set-password links, notifications, the data export and consultation requests (§5.4, §5.6, §15) |
 | Markdown | react-markdown + rehype-sanitize | Never `dangerouslySetInnerHTML` with server content |
 | Drag & drop | `@dnd-kit/core` + `@dnd-kit/sortable` | Builder reordering only; lazy-loaded |
 | Testing | Vitest + Testing Library; Playwright e2e; MSW mocks | See §14 |
 | Lint/format | ESLint (typescript-eslint, react-hooks, jsx-a11y) + Prettier | CI fails on lint errors |
 
-**Single SPA, four route trees.** `/teacher/*`, `/admin/*`, the student's at the root (`/`, `/classes`, `/assignments/*`, `/settings/*`, `/attempts/*`), and a small public tree (`/login`, `/join/*`, `/set-password`). One build serves them on two hosts, the student's and the staff's, and each host's router holds only its own trees (§5.8). Split at the route level so a student never downloads teacher or Admin code and an anonymous visitor downloads none of them. A pre-R4 teacher address under `/admin/*` redirects to the same path under `/teacher`; the console's own addresses (`/admin`, `/admin/users`, `/admin/roles`, `/admin/classes`, `/admin/ai`, `/admin/audit`, `/admin/api`, `/admin/settings/:section?` and `/admin/exports/:id`) stay for a user with the `admin` workspace. Anyone else gets the 403 page at them, except at `/admin` and `/admin/classes`, which are also pages of the teacher's tree and redirect there.
+**Two builds, three web addresses.** The app is one build, served on `my.quizzivy.com` for students and `portal.quizzivy.com` for staff (§5.8). The landing site on `quizzivy.com` is a second build with none of the app in it (§5.9). Both ask the API at `api.quizzivy.com`. What a route may download is capped: `web/bundle-budgets.json` holds each route's JavaScript in gzip, its size when it was measured plus a tenth, and CI fails above it; the Landing may never pass 200 KB (§14).
+
+**Single SPA, four route trees.** `/teacher/*`, `/admin/*`, the student's at the root (`/`, `/classes`, `/assignments/*`, `/settings/*`, `/attempts/*`), and a small public tree (`/login`, `/join/*`, `/set-password`). One build serves them on two hosts, the student's and the staff's, and each host's router holds only its own trees (§5.8). Split at the route level so a student never downloads teacher or Admin code and an anonymous visitor downloads none of them. A pre-R4 teacher address under `/admin/*` redirects to the same path under `/teacher`; the console's own addresses (`/admin`, `/admin/users`, `/admin/roles`, `/admin/classes`, `/admin/leads`, `/admin/ai`, `/admin/audit`, `/admin/api`, `/admin/settings/:section?` and `/admin/exports/:id`) stay for a user with the `admin` workspace. Anyone else gets the 403 page at them, except at `/admin` and `/admin/classes`, which are also pages of the teacher's tree and redirect there.
 
 ---
 
 ## 3. Repository layout
 
+Four public repositories: `Quizzivy/sdk` holds the contract and publishes `@quizzivy/sdk` from it, `Quizzivy/api` the server and its migrations, `Quizzivy/web` the app and the landing site, and `Quizzivy/docs` this document, the plan and the design deck. `AGENTS.md` maps the server's modules. The web:
+
 ```
 web/src/
-├─ app/                      # shell: providers, router, error boundaries, guards/
+├─ app/                      # providers, router, error boundary, guards/, boot/, pages/ (system pages),
+│                            # host.ts (which console a host serves), modules.ts
 ├─ features/
-│  ├─ auth/
-│  ├─ join/                  # NEW: public class-code join flow
-│  ├─ tests/                 # admin: authoring
-│  ├─ question-bank/
-│  ├─ media/                 # NEW: upload widget + asset picker
-│  ├─ assignments/
-│  ├─ attempts/              # admin: monitoring + grading
-│  ├─ integrity/
-│  ├─ students/
-│  ├─ classes/
-│  ├─ take-test/             # student: the engine
-│  └─ results/
+│  ├─ auth/ join/ organization/                       # the front door
+│  ├─ dashboard/ tests/ question-bank/ question-groups/ imports/ assignments/ attempts/ integrity/
+│  │  classes/ students/ calendar/ attendance/ gradebook/ reports/ courses/ vocabulary/ media/
+│  │  sharing/ search/ ai/                            # the teacher's
+│  ├─ admin-overview/ users/ roles/ audit/ ai-credits/ api-reference/ exports/ leads/   # the Admin's
+│  ├─ take-test/ results/ learn/                      # the student's; take-test is the engine
+│  ├─ messages/ notifications/ settings/ learning/    # used by more than one console
+│  └─ landing/                                        # quizzivy.com: its own entry, strings and build (§5.9)
 ├─ components/
-│  ├─ ui/                    # shadcn primitives
+│  ├─ ui/                    # primitives
 │  └─ shared/
-├─ layouts/                  # TeacherLayout (shell/), StudentLayout, FocusLayout
-├─ lib/                      # api/, i18n/, utils/, config.ts
-├─ hooks/  stores/  styles/  main.tsx
+├─ layouts/                  # TeacherLayout and AdminLayout (over shell/), StudentLayout, FocusLayout
+├─ lib/                      # api/, i18n/, drafts/, config.ts
+├─ hooks/  stores/  index.css  main.tsx
 ```
 
 **Feature folder convention** (`src/features/<name>/`): `api.ts`, `schemas.ts`, `components/`, `pages/`, `store.ts` (optional), `index.ts` (public exports only). Features import each other only via `index.ts`. `components/shared` never imports from `features/`.
@@ -1732,7 +1744,9 @@ web/src/
 
 Display name **Quizzivy**, sentence case. Package `quizzivy-web`; Go module `quizzivy`. DB `quizzivy`, schema `app` (not `public`, §13.2). R2 bucket `quizzivy-media`. The literal string appears once, in `.env`; everything else reads `config.appName`.
 
-The organisation's own details are build-time config: `VITE_ORG_NAME`, `VITE_ORG_FRONT_DESK_PHONE` and `VITE_ORG_FRONT_DESK_HOURS` (`web/src/lib/config.ts`). An unset value hides what would show it, such as the front-desk row on `/forgot-password`. From R5 the admin's organisation settings take precedence, and these values stay as the fallback.
+The addresses are `quizzivy.com` (the landing site), `my.quizzivy.com` (students), `portal.quizzivy.com` (staff) and `api.quizzivy.com`; `www.quizzivy.com` leads to the first.
+
+The organisation's own details are build-time config: `VITE_ORG_NAME`, `VITE_ORG_FRONT_DESK_PHONE` and `VITE_ORG_FRONT_DESK_HOURS`, and for the landing site also `VITE_ORG_EMAIL`, `VITE_ORG_ADDRESS` and `VITE_ORG_ADDRESS_EN`. An unset value hides what would show it, such as the front-desk row on `/forgot-password`. In the app the Admin's organization settings (§5.6) take precedence and these values are the fallback. The landing site reads the build values alone, so a change in System settings does not reach it until they are changed too and the site is built again (`docs/plan/82-after-v1.md`, T-V11.6).
 
 ---
 
@@ -1915,7 +1929,7 @@ Decided by the owner on 2026-11-14 (web#66, web#77): the Landing of `quizzivy.co
 - **A build of its own.** The site is `web/dist-landing`, built from `src/features/landing` with the app's tokens and public files and none of the app's entry, and deployed to a Pages project of its own (owner, 2026-11-15). Its first load is held under 200 KB of JavaScript, gzip. It serves `/version.json` as the app does, and any path it has no file for answers its `index.html`, so a direct visit to `/privacy` or `/status` opens that page.
 - **Nothing is asked when it opens.** The centre's name, phone, email and address are build values (`VITE_ORG_NAME`, `VITE_ORG_FRONT_DESK_PHONE`, `VITE_ORG_EMAIL`, `VITE_ORG_ADDRESS` and its English form `VITE_ORG_ADDRESS_EN`), and a line that is unset is hidden. The site makes two calls to the API, each on an action: the consultation form (`POST /public/leads`) and the status page (`GET /public/status`), without credentials.
 - **What the API admits from it.** `LANDING_URL` names the site's origin, or several separated by commas: production holds `https://quizzivy.com` alone, and a second origin is there only for the length of a test. The API answers a listed origin CORS for those two operations, preflight included, without `Access-Control-Allow-Credentials`, and for nothing else. Such an origin is not a web host of §5.8: it is never in `CORS_ALLOWED_ORIGINS`, has no refresh cookie, and is not in the Google client.
-- **One address.** The site is published at `https://quizzivy.com` (`VITE_LANDING_URL` in its build). The Landing and the notice name that address as their own, and so do the site's `robots.txt` and `sitemap.xml`. Its Pages project's own hosts, `pages.dev` and one per deployment, serve the same pages with `X-Robots-Tag: noindex`.
+- **One address.** The site is published at `https://quizzivy.com` (`VITE_LANDING_URL` in its build). The Landing and the notice name that address as their own, and so do the site's `robots.txt` and `sitemap.xml`. Its Pages project's own hosts, `pages.dev` and one per deployment, serve the same pages with `X-Robots-Tag: noindex`, and the app's two hosts send that header on every page, so a search finds the Landing and nothing behind a sign-in. A shared link shows the site's own picture (`share.png`, `og:image`).
 - **Links into the app carry their host.** "Đăng nhập" offers the student host's and the staff host's sign-in page; a class code typed on the Landing, checked by §6.1's rules, opens `/join/<code>` on the student host. Class links and QR codes name the student host, as before.
 - **Consent.** The form sends only after its box is ticked. The request carries `consent: true` and the version of the notice it linked to, and the server stores both with the time. A changed notice is a new version.
 
@@ -1961,9 +1975,9 @@ The preview exists so the student sees **which class they are joining** before a
 
 ### 6.3 Why Google-only for self-join
 
-Self-signup with email + password requires a verified email, which requires transactional email infrastructure (provider, domain auth, deliverability, bounce handling) — a real dependency v1 does not have. Google hands us a verified email for free and is one tap on a phone, which is exactly the self-join case.
+Self-signup with email + password requires a verified email: a message sent, a link opened, and an answer for the address that bounced or was mistyped. Google hands us a verified email for free and is one tap on a phone, which is exactly the self-join case.
 
-So: **self-join requires Google.** Password accounts remain staff-created. If Thuong later wants password self-signup, add an email provider and a `email_verifications` table; the join flow itself does not change. This is a v1 scoping decision, not a permanent constraint (§17.1).
+So: **self-join requires Google.** Password accounts are made by staff, one at a time or by import (§5.7). When this was decided the product sent no email; it does since R5, so what password self-signup still lacks is the verification itself, an `email_verifications` table and its page. The join flow would not change. This is a scoping decision, not a permanent constraint (§17.1).
 
 ### 6.4 Teacher controls
 
@@ -1983,15 +1997,19 @@ On `/teacher/classes/:id` (the v0.7.0 path `/admin/classes/:id` redirects to it)
 
 A leaked code lets a stranger into the class. Mitigations, all required:
 
-- **Rate limit** the sign-in and join operations, and return `429` with `Retry-After`. Without this, an 8-char code space is still worth probing at scale. The budgets let a class of 40 behind one school address make three tries at each step (T-R2.15):
+- **Rate limit** the open operations and those that hand out a credential, and return `429` with `Retry-After`, in whole seconds rounded up, so a client that waits as long as it is told to is let in. Without this, an 8-char code space is still worth probing at scale. The budgets let a class of 40 behind one school address make three tries at each step (T-R2.15):
   - `POST /join/preview`, `POST /app/classes/join` and `POST /auth/google`: 120/min and 600/h per address; 200/h per code, from any address. Google sign-in counts a code only when the body carries a `joinCode`.
   - `POST /auth/login`: 120/min and 600/h per address; 10/min per address and email; 20/h per email. The email is the address as the sign-in finds it (D-034): the lower-cased bare address, so every spelling of one account spends one budget.
   - `POST /auth/refresh` and `POST /auth/logout`: 120/min and 1,200/h per address.
   - `POST /auth/set-password/check`: 120/min and 1,000/h per address; 20/h per token. `POST /auth/set-password`: 60/min and 600/h per address; 10/h per token. A token is counted as sent, so a wrong guess spends the budget of the string it guessed and a password that fails the rules spends the token's. A class of 40 behind one address opens its links together without meeting either limit.
+  - `POST /public/leads`, the landing site's form: 3/min and 10/h per address, and a body of at most 4 KiB. A request that fills the field no person sees, or whose phone number already has two stored requests from the last 24 hours, is dropped and still answered `202 {received: true}`: a refusal there would say that the number was used before.
+  - `POST /public/email-events`, Resend's webhook: 120/min per address. It answers `204` to a delivery whose signature it can check and `401` to any other, and nothing else.
+  - `GET /public/status` and `GET /public/organization`: 120/min and 2,000/h per address; the logo's bytes 300/min.
   - `DELETE /auth/sessions/{familyId}`: 10/min and 60/h, and `POST /auth/sessions/revoke-others`: 5/min and 30/h, per signed-in user. Neither hands out a credential; each moves the user's session epoch and so makes every device of the user refresh (T-R4.9).
   - A code is counted after normalization, so respelling it buys no fresh allowance. Guessing stays at 600 codes an hour per address on each operation that checks one.
   - The signed-in operations that hand out a credential are limited per signed-in user, after the permission check and wherever the user connects from, so staff behind one address do not share a budget (T-R4.53): `resetStudentPassword` 5/min and 30/h, `resetStudentsPasswords` 2/min and 10/h, `createStudent` 30/min and 300/h, `createUser` 30/min and 300/h (T-R5.9a), `resetUserPassword` 5/min and 30/h, `resetUsersPasswords` 2/min and 10/h, `changeUserRole` and `disableUser` 30/min, `disableUsers` 10/min (T-R5.9b), `transferUserContent` 10/min (T-R5.10), `previewUserImport` 10/min, `createUserImport` 5/h and `downloadUserImportSheet` 5/min (T-R5.14), `rotateJoinCode` 10/min and 60/h, `getJoinCode` 60/min and 600/h, `listClasses` 60/min and 600/h (it can open every code of a page), `listAllClasses` 60/min and 600/h (the Admin's Classes, every code in full, T-R5.11), `openDocsSession` 5/min and 30/h, `requestSetPasswordLink` 3/min and 10/h. A caller with no session or without the permission is answered `401` or `403` and spends no budget.
 - **Bounded bodies.** The six operations with a bucket keyed on a body field (login, Google sign-in, the preview, the in-app join and the two set-password operations) accept at most 8 KiB and answer `413` before any handler, so padding cannot hide the key from its bucket.
+- **Every limit is tested, and so is every open answer.** One test drives each operation with a limit through the whole router past each of its windows, and asks again after the wait it was told; another compares every status, header and field of the thirteen open operations with `testdata/public_responses.golden`, so a field added later is seen in review (T-R11.10).
 - **Constant-time comparison** on code lookup; look up by a keyed hash (HMAC-SHA256) of the normalized code, not by plaintext equality. A live code issued before v0.8.0 was found by its SHA-256 until v0.10.0's start-up rotation replaced it (§6.1); since R5 (T-R5.1) nothing is found that way, and a revoked or expired one answers `JOIN_CODE_INVALID` as an unknown code does.
 - No audit row or log line carries a code, its ciphertext or its hash.
 - `POST /join/preview` returns exactly five fields: the class's id, its name, the teacher's display name, its weekly `schedule` and its `room` (R8, D5). Never student names, counts, a member list or assignment titles. The id is a uuidv7: it reveals only when the class was created and grants nothing by itself. The Join dialog uses it to tell a student who is already a member (§6.2). It is an unauthenticated endpoint.
@@ -2246,7 +2264,7 @@ What a student reads is typed apart (`Flashcard`, `FlashcardsHome`, `StudentCour
 
 ---
 
-### 7.1 Word milestone content contract (foundation)
+### 7.1 Question content
 
 Every question write and publication uses the same interaction invariants:
 nonempty prompt and option text, supported type, choice/key cardinality,
@@ -2282,15 +2300,13 @@ schema is in `api/openapi.yaml`; aggregate and cross-node rules are described in
 validators. Unknown fields, answer metadata, raw HTML nodes and editor-specific
 JSON are refused. Text is not rewritten or Unicode-normalized during validation.
 
-The general content components and value object provide the foundation for the
-inline option and question prose profiles below. Each new profile needs matching
-persistence, publication, restoration and delivery before enabling its writes.
-Media/group integration is pending.
-The renderer never resolves an asset ID
-without an authorized media binding. Existing question payloads above remain the
-active contract with the additive option and prose rollouts below.
+The general content components and value object are what the option and prose
+profiles below are cut from. A new profile needs matching persistence, publication,
+restoration and delivery before its writes are enabled. The renderer never resolves
+an asset ID without an authorized media binding. The question payloads above are the
+contract; the options and the prose below add to them.
 
-**Inline option rollout (W-05a).** Choice options may carry optional `content`
+**Formatted options (W-05a).** Choice options may carry optional `content`
 using the `OptionContent` subset: exactly one semantic paragraph of text marks
 and line breaks. Existing option text is literal, not Markdown, and stays exact.
 `text` is the deterministic plain projection when `content` is present. Preserve
@@ -2300,23 +2316,23 @@ assets, source metadata or answer keys; grading remains in normalized columns.
 An omitted document on update may retain existing formatting only when the
 current option ID and text match. Stale or changed legacy writes fail atomically;
 explicit `content: null` removes formatting. Options are plain inputs, as the
-deck draws them; `VITE_RICH_OPTION_EDITOR=true` (off in production)
-enables the pilot affordance to format plain options; readers and editing
-existing rich options remain available. This is not an import release or final
-editor acceptance. Grouped content and shared audio remain on their existing paths until their
-separate integration gates pass.
+deck draws them; `VITE_RICH_OPTION_EDITOR=true` (off in production) adds the
+control that formats a plain option. An option that already carries formatting, as
+an imported one may, is drawn and edited with it either way.
 
-**Question prose rollout (W-05b).** Since R4 (v0.10.0) a prompt and an
+**Question prose (W-05b).** Since R4 (v0.10.0) a prompt and an
 explanation are written in the rich editor by every teacher, in the builder, the
 bank's question editor, the group composer and the import review; the opt-in
 `VITE_RICH_QUESTION_EDITOR` is gone. Optional `promptContent` and
 `explanationContent` support semantic paragraphs, headings, lists and tables with
-text marks, breaks and safe links. `QuestionContent` excludes assets and gaps;
-`QuestionPromptContent` additionally allows bound gaps for fill-blank questions. `prompt`/`explanation`
+text marks, breaks and safe links. `QuestionContent`, which a group's instructions
+use as it is, excludes assets and gaps; `QuestionPromptContent` adds bound gaps for
+fill-blank questions and, since R6, images and the marker that places the question's
+own audio; `QuestionExplanationContent` adds images and audio (DG-109). `prompt`/`explanation`
 are exact plain projections when their document exists; otherwise they retain
 legacy Markdown semantics. Rich fill-blank prompts require a bijection between gap node IDs and blank
 `gapId` values. Labels never bind answers. Legacy `{{n}}` prompts retain ordinal
-binding; rich explanations support all five types.
+binding; every question type takes a rich explanation.
 Snapshots, restoration, bank duplication and all relevant readers preserve these
 fields. Active attempts and learner previews never contain explanations; results
 release both explanation fields only when `review.showExplanations` permits it.
@@ -2350,9 +2366,9 @@ plain-text paste. The converter cannot infer answer keys from visual formatting.
 Cancel/stale preview leaves current edits unchanged; one undo reverses insertion.
 Field profiles and aggregate budgets apply to the whole resulting document.
 
-### 7.2 Word milestone group ordering (approved, not yet enabled)
+### 7.2 The order of a test with groups
 
-For the new group-aware delivery version, `shuffleQuestions` shuffles complete
+In the group-aware delivery version, `shuffleQuestions` shuffles complete
 question groups and standalone questions as units within each section. Sections
 retain their authored order. Members of a shared passage/listening/cloze group
 retain their authored order even when the groups move. With shuffle disabled,
@@ -2363,15 +2379,15 @@ algorithm version with the assigned snapshot/attempt so reload, takeover and
 restoration cannot choose a new deal; preserve stable answer IDs. Historical
 versions/attempts continue using their existing section-scoped algorithm and
 seeds. `test_versions.delivery_version` stores this marker: existing standalone
-versions default to `section_v1`; prerelease group snapshots are classified as
-`group_v1` without changing their content or identities. New publications
-explicitly write `group_v1`, whose standalone ordering matches `section_v1`.
+versions default to `section_v1`; group snapshots published before the marker
+existed are classified as `group_v1` without changing their content or identities.
+Every publication writes `group_v1`, whose standalone ordering matches `section_v1`.
 Rollback refuses to remove the marker while group-aware snapshots exist.
 A choice member with semantic references to its option labels declares
 `optionOrder: fixed`; assignment with option shuffling is rejected for that member.
 Other members use `shuffle`; this never changes the member order inside a group.
 
-### 7.3 Word milestone group graph (contract foundation, not yet enabled)
+### 7.3 Question groups
 
 `QuestionGroup` owns ordered members and materials, optional rich instructions,
 and explicit recording bindings. A material's gap targets either a choice member
@@ -2399,9 +2415,9 @@ kind, existence, authorization and deletion locks remain required at persistence
 
 Copying remaps group, question, material, answer, gap and recording identities,
 preserving all grading data, labels, order and content. Immutable media IDs are
-reused through new protected bindings. The teacher-only group API and independent
-bank editor and mixed builder are available on the milestone branch; release
-still requires import and pilot acceptance gates. Relational ownership uses a nullable section owner for each group
+reused through new protected bindings. The group API is the teacher's alone
+(`/teacher/question-groups`, §15); a group is edited in the bank's group editor or,
+inside a test, in the builder. Relational ownership uses a nullable section owner for each group
 (null means an independent bank group) and explicit ownership/order on its member questions.
 Section units distinguish standalone questions from groups. Material gaps and
 media references have relational bindings; cross-group response/playback links
@@ -2584,10 +2600,10 @@ flat results/reviews keep their existing payload and require no group reader.
 | `/teacher/courses`, `/teacher/courses/:id` | Courses (R10) | `content.tests.write`. The caller's courses as cards under All, Published and Drafts. A course has two tabs. Units: each unit with its release rule and its lessons, each lesson with its kind, its length, a Draft chip and, for a reader of student records, how many students finished it ("33/58"); units and lessons are reordered by dragging or by the keyboard, saved at once and put back with a message when refused. Classes and progress: the classes that have the course with their start day and pace, then one class's students, where each is and why they need a look (`?class=`, `?show=attention`, `?q=`). From a content width of 800 a side column holds the progress. Publish puts out the course and its finished drafts in one press and names what each unfinished lesson lacks; Assign asks for a start day and a pace; "Xem như học viên" shows the published lessons in order. Can use reads, assigns and makes a copy; Can edit also edits, but neither shares nor deletes. |
 | `/teacher/courses/:id/lessons/:lessonId` | Lesson editor (R10) | The fields of the lesson's kind: a text, a video or a recording with notes, a word list, or a test. The title is renamed in place. Save sends only what changed; Publish saves and publishes in one request and first asks for what the lesson lacks; "Dừng phát hành" returns it to draft. A video is refused in the browser above 95 MB, and a busy server's `429` can be retried with the same file. Leaving with changes, or during an upload, asks first. "Xem như học viên" shows the lesson as it stands on the screen. Under Can edit the test and the word list are shown and cannot be changed, since a lesson may name only the owner's. |
 | `/teacher/media` | Media library | Uploaded audio, images and lessons' videos (§11.6), with a tab per kind: name, duration, size, where used; a video plays in its card. Rename, replace with the same kind, set an audio file's default play limit (§11.1). Delete blocked if referenced by any published version. |
-| `/teacher/assignments` | Assignments list | Test, targets, window, status, `submitted/total`, flagged count. A flexible assignment carries a "Linh hoạt" chip (F1). |
+| `/teacher/assignments` | Assignments list | Test, targets, window, status, `submitted/total`, flagged count. A flexible assignment carries a "Linh hoạt" chip (F1). The test of a course's lesson (§7.5) names its course and lesson; in its Settings tab "Đề và thời gian" and "Thời gian mở" are locked with the reason, because the course manages them. |
 | `/teacher/assignments/new`, `/teacher/assignments/:id/edit` | Assignment wizard | Test, students, schedule, rules: the mode, duration, attempts, shuffle, review options, integrity policy (§10.3) and the note to students. Starts from the teacher's assignment defaults. The Schedule step asks the mode (F1, "Kiểu làm bài": "Nghiêm ngặt", the default, or "Linh hoạt"). Under flexible it does not ask the time limit, and the Rules step draws "Rời khỏi bài" as one sentence on what is recorded and who is told, with no limit and no "Khi vượt giới hạn"; fullscreen, copy and paste and the seconds an absence needs stay, and the draft keeps and sends the time limit and the leaving rule it holds, unapplied. Since R9 the Schedule step ends with the Gradebook group (DG-93): "Tính là", Bài kiểm tra (the default) or Bài tập, and "Trọng số", 0 to 100 in steps of 5 (default 10), whose hint says that 0 keeps it out of the final grade; the aside's last row is Sổ điểm, "Bài kiểm tra · 10%". |
 | `/teacher/assignments/:id` | Assignment detail | Stats and the Students, Questions and Settings tabs. The roster is per student: not started / in progress (live remaining, live focus-loss) / submitted / graded; it polls every 15s while the assignment is `open` and the user is active. Extend, per-student overrides, reset, void, duplicate, reopen and close early, each with confirm. The v0.9.x `…/attempts` address opens the Students tab. A flexible assignment (F1) carries the "Linh hoạt" chip beside its title; its Settings tab shows the mode in "Đề và thời gian", locked with that group while the assignment is open and, once any attempt exists, whatever its status. Under flexible, close early says that students mid-test carry on until the planned close, and a student's extension that their deadline moves at once and can pass the close. The Settings tab's Gradebook card (R9) opens the same group in a dialog, saved while the assignment is open or has attempts, since no student's test changes and no student sees a weight. |
-| `/teacher/attempts/:id` | Review & grading | Per question; auto-graded shown; `short_answer` gets points input + comment + **sample answer panel**. Audio questions show plays used vs allowed. **Integrity tab** (§10.4). "Finish grading" → `graded`. |
+| `/teacher/attempts/:id` | Review & grading | Per question; auto-graded shown; `short_answer` gets points input (a comma is read as the decimal mark) + comment + **sample answer panel**. Audio questions show plays used vs allowed. **Integrity tab** (§10.4). "Finish grading" → `graded`. |
 | `/teacher/grading` | Grading queue | Unmarked manual answers across the caller's assignments, by student or by question (below). `teaching.grading`. |
 | `/teacher/gradebook` | Gradebook | One class's weighted grades for a term, with the term menu and Export (R9, below). `teaching.grading`. |
 | `/teacher/reports` | Reports | Four KPIs, the weekly average, skills and the students to check in with, over one class or all of them and a range (R9, below). `people.students.read`. |
@@ -2758,7 +2774,7 @@ Teacher list behaviour (approved change request, 2026-09-22):
 - Empty builder groups accept question drops; double-clicking a group title opens rename. Switching questions flushes the current editor and uses the returned saved record. Fresh starter text disappears on focus without scheduling an invalid empty save. Tags suggest recent and matching existing names.
 - Assignment duration offers 30, 45 and 60 minutes plus a custom minute input. Attempt count is a number input defaulting to 1. Focus loss offers unlimited, none allowed, or a custom positive count.
 
-**The Admin console** (`/admin/*`, R5). `AdminWorkspace` holds it for the `admin` workspace and `RequirePermission` checks each route's `handle.permission` (§5.4). `AdminLayout` is the teacher console's shell (`ConsoleShell`) with the Admin's destinations: Overview; People: Users, Roles & permissions; Teaching: Classes; System: AI credits, Audit log, API reference, System settings. Each is shown only to a user who holds what its first read declares (`adminNav.ts`). AI credits carries the count of requests waiting, hidden at zero; the Users badge is the number of people on a temporary password (`GET /admin/summary`'s `mustChangePassword`), read every 60 seconds while the user is there, in the warning tone and hidden at zero. Its top bar has no search, bell or language switch, and a holder of the `teacher` workspace gets a button to the teacher view. The sidebar footer names the user's role (`CurrentUser.role`). Every route renders in the teacher workspace's page frame (§12, DG-205): the full content width up to 1600px, centred beyond it; no Admin route declares a width.
+**The Admin console** (`/admin/*`, R5). `AdminWorkspace` holds it for the `admin` workspace and `RequirePermission` checks each route's `handle.permission` (§5.4). `AdminLayout` is the teacher console's shell (`ConsoleShell`) with the Admin's destinations: Overview; People: Users, Roles & permissions, Consultation requests; Teaching: Classes; System: AI credits, Audit log, API reference, System settings. Each is shown only to a user who holds what its first read declares (`adminNav.ts`). AI credits carries the count of requests waiting and Consultation requests the count of new ones (`newLeads`, null without `system.leads`), each hidden at zero; the Users badge is the number of people on a temporary password (`GET /admin/summary`'s `mustChangePassword`), read every 60 seconds while the user is there, in the warning tone and hidden at zero. Its top bar has no search, bell or language switch, and a holder of the `teacher` workspace gets a button to the teacher view. The sidebar footer names the user's role (`CurrentUser.role`). Every route renders in the teacher workspace's page frame (§12, DG-205): the full content width up to 1600px, centred beyond it; no Admin route declares a width.
 
 | Route | Screen | Key behaviour |
 |---|---|---|
@@ -2766,10 +2782,11 @@ Teacher list behaviour (approved change request, 2026-09-22):
 | `/admin/users` | Users | `people.users.manage`. The table of §5.7 with its tabs, search and status chip in the address (`?tab=&q=&status=&page=&size=`), a search sent only from three characters; row selection across pages with bulk Reset password (a link by default; at most 40 temporary passwords, shown once with Copy all and Print), Disable and, with `scope.all` and `teaching.classes.write`, Add to class. A row opens the user sheet (`?user=<id>`): role (with `people.roles.manage`), facts and the actions `getUser`'s `can` allows, Transfer content for a disabled account that owns something. "Thêm người dùng" adds one account; "Nhập CSV" opens Import users (preview, then the job's progress and, for a sheet, its one download). |
 | `/admin/roles` | Roles & permissions | `people.roles.manage`. A card per role, the permission matrix (an ARIA grid with one tab stop) with one unsaved-changes bar; a cell the caller cannot change stays focusable with its reason. New role copies another's permissions; a role is never deleted (DG-52). |
 | `/admin/classes` | Classes | `scope.all`. Every teacher's classes from `listAllClasses`, Active and Archived, each with the derived schedule line and room (R8), a search of the class's or teacher's name and `?teacher=disabled`; each code in full with Copy. New class creates a class for a teacher; a row's menu edits it, changes its teacher, rotates its code and archives or restores it, the edits through the teacher workspace's own operations. A user without the console is sent to `/teacher/classes`. |
+| `/admin/leads`, `/admin/leads/:id` | Consultation requests | `system.leads`, a hidden key only the Admin holds. What the landing site's form stored (§9.1), newest first: name, phone, what they are interested in, for whom, the best time and when it came; the tabs New, Contacted, Closed and All, a search of the name or the number, and the page, all in the address. A row, or the address the email links to, opens a sheet with the consent (which notice, agreed when), who handled it, the status and a note; Delete asks first and is for a person who asks to be removed. Nobody edits the name or the number. |
 | `/admin/ai` | AI credits | `ai.credits.manage`. The month's pool with the server's projection, the requests waiting, the teachers by the share of their allowance used and the rules; a rule saves as it is chosen. `501 AI_OFF` reads as one sentence. |
 | `/admin/audit` | Audit log | `system.audit.read`. Ten entries a page, newest first; the six categories with their counts, search and a date range in the address; a row opens its changes or details. Export: 7 days, 30 days or this year, CSV or JSON, optionally narrowed by the category and search (§13.4). |
 | `/admin/api` | API reference | `system.api_reference`. The contract's versions and operation count, a card per tag, the base URL, `openapi.json` and the interactive reference opened through the docs session (§5.5). `/teacher/settings/api` redirects here, or to Profile for anyone else. |
-| `/admin/settings/:section?` | System settings | `system.settings.write`. Organization, Terms (R8, below), Sign-in, Data & privacy and Plan & usage (§5.6). |
+| `/admin/settings/:section?` | System settings | `system.settings.write`. Organization, with who receives new consultation requests by email (`leadRecipients`, at most five addresses), Terms (R8, below), Sign-in, Data & privacy and Plan & usage (§5.6). |
 | `/admin/exports/:id` | Data export | `system.data_export`. Where the export email lands after sign-in. A queued or running export is read again every five seconds; a ready one shows its size and expiry and offers Download until it has been signed three times (D-024); failed, expired and another user's (404) each say so. In no sidebar destination. |
 
 A path under `/admin/*` that is none of these is a teacher address from before R4 and redirects to `/teacher` (§5.4).
@@ -2780,11 +2797,10 @@ A path under `/admin/*` that is none of these is a teacher address from before R
 safe-area padding, and one route outlet that stays mounted at every width. It
 branches at 768px. From 768 the bar holds the destinations beside the logo
 (Home, Classes, Learn since R10 and Grades since R9). Below 768 they are a bottom tab bar
-(Home, Classes, Grades, Me), and a
+(the same four, and Me, which opens Settings), and a
 detail screen (the intro, the result, Settings) swaps the logo for a back arrow
-and its title and hides the tabs. A destination whose module has not shipped is
-absent: Learn, Grades, Messages and the bell in v0.9.0; Grades is on since R9,
-and Learn since R10. Home's item carries a
+and its title and hides the tabs. A destination whose module is off in
+`app/modules.ts` is absent; v1.0 ships with every module on. Home's item carries a
 badge, the papers still to do that close within seven days (DG-82). Since R7
 the bar has a Messages button before the bell, lit while Messages is open, with
 the count of unread messages from `GET /me/summary` (`unreadMessages`); the
@@ -2793,12 +2809,13 @@ button opens the account menu: Settings, the light or dark theme, Sign out.
 Each page is one centred column with its own maximum width (§12). The focus
 engine has no navigator column and no stored width. `AuthLayout` is the brand frame for sign-in, forgot password, set password, the Google callback, change password and join. The brand panel shows from 900px, except on join and its Joined state, which stay one column at every width. The system pages use `SystemFrame`.
 
-The student's routes are at the root of the student host, and of an origin that serves every page (§5.8); the staff host serves the sign-in pages of this table and none of the rest.
+The student's routes are at the root of the student host, and of an origin that serves every page (§5.8); the staff host serves the sign-in pages of this table and none of the rest. `quizzivy.com` is not the app: its pages are §9.1's. Every page names the browser's tab after itself.
 
 | Route | Layout | Key behaviour |
 |---|---|---|
 | `/join`, `/join/:code` | Auth (one column) | §6.2: inline preview, then Joined. Every failed lookup shows one plain message, with no hint about which classes exist. `/join/:code/confirm` redirects to `/join/:code`. While the centre has joining by code off, it says so in place of the form (§6.2). |
 | `/login` | Auth | Password form + "Tiếp tục với Google". One message for an unknown email, a wrong password and a disabled account; a 429 shows the server's message. In a join context the subtitle names the class and a successful sign-in continues the join. The page follows the centre's answer (`GET /public/organization`, §5.6): the password form only while password sign-in is on, the Google button only while Google is on and configured, a line saying no way in is available when neither is, and the class-code link only while joining by code is on. |
+| `/auth/google/callback` | Auth | Where Google sends the browser back (§5.3), on each host. It finishes the sign-in, the join or the linking that started it and goes on; a refusal says so with a way back to `/login`. |
 | `/forgot-password` | Auth | Static help (§5.4). |
 | `/set-password` | Auth | §5.4: the page an emailed link opens. It reads `#token=` from the address, removes it with `history.replaceState` before any request, then asks `checkSetPasswordLink`. Checking is a skeleton; a valid link names the account ("Đặt mật khẩu cho {email}") above a new and a confirm password with the §5.4 rules; an invalid one shows one message, whatever the reason, and a way to the sign-in page; while password sign-in is off it says to sign in with Google. Success enters the session and goes to the account's home. |
 | `/` | Student | Home. A greeting for the time of day and one line about what is next. The resume card for the attempt in progress that closes soonest; "Tiếp tục làm bài" resumes it at once. A flexible attempt's card (F1) says it is in progress and counts minutes only in the last hour before its close. Coming up: every other paper still to do, each row a link to its intro, with a pill (in progress, due today or tomorrow inside 24 hours, open now, opens …). Recent results, newest first: the score if allowed, "being graded" or "submitted", each a link to its result; since R9 the newest three, since Grades lists them all. No filters. Only the intro starts the clock. A student in no class with nothing assigned is offered the Join dialog (§6.2). |
@@ -2983,6 +3000,20 @@ is one screen ("A cloze" below).
   that owns the key, with Ctrl, Alt or the command key held, while a dialog or
   the question sheet is open, or on a locked paper.
 
+### 9.1 The landing site's pages
+
+`quizzivy.com`, a site of its own (§5.9), drawn in `docs/design/deck/proposals/R11 Landing.dc.html` and `R11 Privacy and Status.dc.html`. It reads its page from the address, without a router. Vietnamese comes with the page and English on the first switch, from strings of its own (`features/landing/locales/`); the language and the theme are kept on the device, for this site alone. Its words say what the product has, and nothing it promises is missing from the product.
+
+| Address | Page |
+|---|---|
+| `/` | The Landing. The header (three links into the page, EN and VI, the theme, "Đăng nhập" with the student's and the staff's host, "Đăng ký tư vấn"); below 960px a menu holds what the header has no room for. The hero with a photo and the join box, which follows §6.1's rules and opens `/join/<code>` on the student host. How it works in four steps, three rows on what it does, the band on fair tests, the consultation form, five questions, and the footer with the centre's lines. A quote of a student or a parent needs that person's recorded consent; there is none yet, so there is no such section (O-R11.2). |
+| `/privacy` | The privacy notice, version `2026-11`: what the form asks for and why, where it is kept, for how long (12 months) and how to have it removed. It can be printed. |
+| `/status` | Whether the service is up, from `GET /public/status`: checking, all normal, an update planned, being updated, or could not check. It asks once on opening and again only on "Kiểm tra lại". |
+| any other | A not-found page with the way back to `/`. |
+
+- **The form** asks for a name, a phone number, what the person is interested in, for whom, and the best time to call, and a box to tick that links to the notice. It names one mistake at a time. It sends `POST /public/leads` and then thanks the person whatever became of the request (§6.5); being told to wait and a failure each have words of their own, and what was typed stays.
+- **Who is told.** Each address in `leadRecipients` (§5.6) gets an email with the given name, the interests, for whom and the best time, and a link to `/admin/leads/:id`. It never carries the phone number: the person agreed to a call, not to their number in several inboxes.
+
 ## 10. Integrity monitoring (proctoring-lite)
 
 First-class requirement. Lives in `src/features/integrity/`, consumed by `take-test` (capture) and `attempts` (review).
@@ -3136,9 +3167,9 @@ Browser monitoring detects *this tab* losing focus. It cannot see a second devic
 
 ## 11. Audio / listening questions
 
-### 11.1 Admin: upload and attach
+### 11.1 Upload and attach
 
-- In the question editor, an audio question has: file upload, transcript textarea (admin-authored, optional), and the `AudioPolicy` controls (`maxPlays` default 2, `allowSeek` default **false**, `showTranscriptAfterSubmit` default true, `allowPause` default **true**).
+- In the question editor, an audio question has: file upload, transcript textarea (written by the teacher, optional), and the `AudioPolicy` controls (`maxPlays` default 2, `allowSeek` default **false**, `showTranscriptAfterSubmit` default true, `allowPause` default **true**).
 - `allowPause` is "Students can pause" (T-D4.13, DG-183). It is a rule a student is meant to read, not a key, and it applies to a question's audio and to a group's recording alike. A create that leaves it out stores true. **An update that leaves it out keeps the stored value**, for a question by its id, for a member question of a group by its id in the bundle and for a recording by its id; an audio policy that is new in the request (the question had none, or an image) and a recording under a new id are creates and read true. The rule exists because `updateQuestion` and `updateQuestionGroup` replace the whole object, and a tab loaded before this release, or a recovery draft saved on the device, sends none. Publish freezes the value in both snapshots; restoring a version as a draft, duplicating a test and copying a group carry it; the teacher's preview, the student's paper and the teacher's review read it. A question or version from before the control reads true.
 - Accepted: `audio/mpeg` (.mp3) and `audio/mp4` / `audio/aac` (.m4a). **Reject everything else** with a plain message. These two cover every current browser without transcoding; supporting `.ogg`/`.wav`/`.webm` means either transcoding or a Safari support matrix, and neither is worth it in v1.
 - Limits: audio 50 MB and 5 minutes; an image (PNG, JPEG or WebP) 10 MB (DG-63). Validate **server-side** by sniffing magic bytes and probing duration — never trust the `Content-Type` header or the file extension. The file is streamed to disk, never held in memory, and an image's size in pixels is read from its header.
@@ -3204,7 +3235,7 @@ The obvious client-side counter resets on reload, which makes the limit meaningl
 - Playback is **optimistic**: a failed event POST does not block the audio. A student who goes offline to farm replays will show a gap in the event log, which is exactly what the integrity timeline is for. Blocking playback on a network round-trip would punish bad wifi far more often than it would catch anyone.
 - On submit, the server rejects nothing based on play count. Over-limit plays are reported to the teacher, not enforced retroactively.
 
-### 11.5 Word milestone shared recordings (approved, not yet enabled)
+### 11.5 Shared recordings
 
 D-03 extends the existing audio contract to a recording shared by a group. All
 child questions consume the same configured play allowance. Navigating between
@@ -3216,13 +3247,11 @@ group recording binding; the asset ID alone is insufficient.
 Freeze that binding and its audio policy in the published version, and keep its
 counter scoped to the attempt. Preserve synchronous gesture playback, optimistic
 accounting, retry deduplication, teacher reporting and transcript visibility rules
-from §11.3–11.4. The future shared player must use this scope consistently in
-navigation, event writes and state reconciliation. Its API, relational references,
-concurrency tests and student-payload tests must precede enabling shared audio.
-Existing per-question audio remains a separately supported historical contract.
+from §11.3–11.4. The shared player uses this scope in navigation, event writes and
+state reconciliation. A question's own audio keeps its own counter (§11.4).
 
-W-09c adds a separate shared-play endpoint with `recordingId`, current `sessionId`
-and a stable per-gesture `playId`. It follows the existing autosave writable-session
+A shared play has its own endpoint, `POST /app/attempts/:id/group-audio-play`
+(W-09c), with `recordingId`, current `sessionId` and a stable per-gesture `playId`. It follows the existing autosave writable-session
 checks and verifies the recording's material binding belongs to the attempt's
 version before writing. Retrying the same gesture/recording returns its current
 counter; reusing the gesture ID for another recording is a conflict. The counter,
@@ -3278,6 +3307,7 @@ Deliberate. Do not "improve" them with trendy defaults.
   - `--focus`, the 2px `:focus-visible` ring on every control, 3:1 or more on `--bg`, `--card`, `--sidebar` and `--muted`; a control paused with `aria-disabled` stays focusable and fades its colours, never the element's opacity, which halves the ring; `Button` and `Switch` draw that look for every variant with the label at 3:1 or more on its faded fill, and under forced colours a paused control takes `GrayText` (`paused-opacity.test.ts` holds the sites that still dim the element to an exact baseline);
   - `--input`, input borders, 3:1 or more;
   - `--danger-solid` / `--danger-solid-fg`, danger buttons, 4.5:1 or more.
+- **Accessible to WCAG 2.2 A and AA** (T-R11.11). Every page is scanned with axe in both themes and a finding of any weight fails the build (§14). Every control is reached and used by keyboard with a ring that shows it, an icon-only button has a name, a decorative icon is hidden from a screen reader, and colour is never the only sign of anything. What no scan can say, how a page reads to a person with a screen reader and how it behaves in Safari, is not covered yet (`docs/plan/82-after-v1.md`, T-V11.3).
 - **The deck's geometry is the primitives' only geometry** since T-R5.30: control heights, `--radius` at 8px with sm 6, md 8 and lg 10, and the badge and card shapes apply everywhere, and no root sets a scale attribute. The deck's type steps are global tokens, and the pre-R1 steps keep their values.
 - **Every console follows the theme.** The teacher's `TeacherLayout` is a deck surface since R4, the student and focus layouts since R3, and the Admin console's `AdminLayout` since R5; nothing forces light (`useForcedLightTheme` is gone).
 
@@ -3307,39 +3337,47 @@ Deliberate. Do not "improve" them with trendy defaults.
 - **Text in a test.** The passage is 16px on a 1.75 line and cannot be selected, the prompt 17px, an option 15px. "Chữ lớn hơn khi làm bài" raises them to 18, 19 and 17px; the signed-in choice is an account preference mirrored in this browser; anonymous choices remain local.
 - **Content keeps a light paper surface in dark mode** (DG-35): images and rich tables in the engine and on the result.
 
-The rules below carry over from v0.43, restated in the deck's tokens, except that the shadow and radius limits now follow the deck. Typography, motion, the front door, dark mode and the lime accent are new in R1.
+The rules below carry over from v0.43, restated in the deck's tokens, except that the shadow and radius limits follow the deck. Typography, motion, the front door, dark mode and the lime accent came with R1.
 
 - **Neutral by default.** The deck's teal-grey scale (`--bg`, `--card`, `--muted`, `--border`, `--fg`, `--muted-fg`) and 1px borders. Cards use the deck's shadows (`shadow-card` at rest); floating surfaces go up to `shadow-lg`.
 - **Primary action: the deck's charcoal `--primary` with `--primary-fg`.** Not blue, not purple, not indigo. The lime `--accent-c` (with its soft and ink tones) marks progress, counts and current states, never a primary button.
 - **Semantic color only where it carries meaning:** green = correct/success, red = incorrect/error/destructive, amber = warning/time-low. Never decorative.
-- **Forbidden:** decorative gradients, glassmorphism/backdrop blur, pulsing rings, glow effects, radii beyond the deck's (the old consoles keep `rounded-md` controls and `rounded-lg` cards), emoji in UI chrome.
+- **Forbidden:** decorative gradients, glassmorphism/backdrop blur, pulsing rings, glow effects, radii beyond the deck's, emoji in UI chrome.
 - **Typography:** Be Vietnam Pro, self-hosted (latin, latin-ext and vietnamese subsets, 400–700, upright and italic; the CSP allows no font host). Every character the UI draws is in the loaded font faces; a symbol the font lacks is an icon (`KeyGlyph` for ⌘, ↵, ↑ and ↓), or a character it has, such as the en dash for a range. Content is shown in NFC: the server composes the text a person types before it stores it, the rich content editor composes what it writes, and a view composes what it draws, because a row saved before the server did can still be decomposed. The deck's scale: 3xs 10.5, 2xs 11, caption 11.5, xs 12, meta 12.5, sm 13, ui 13.5, base 14, body 14.5, md 15, title 16, lg 17, stat-sm 18, xl 20, stat 22, h1 24, h1-student 26, kpi-sm 28, kpi 30, display 34px. Phone text inputs stay at 16px to avoid input zoom; student touch targets follow the R3 rule above; seek tracks have a 44px hit area. `leading-relaxed` in the test view.
 - **Icons:** lucide-react, 16px dense / 20px nav, consistent stroke, `aria-hidden` unless standalone.
 - **Density:** admin tables dense (~40px rows). Student pages are the centred columns of the R3 rules above. The teacher's pages follow the deck's tables and cards inside the content-width rules of §8. The student test view stays spacious: one question at a time (a cloze's run is one screen), beside its shared content from 768px when it has some.
 - **Action hierarchy:** resume is primary; opening an assignment's intro is secondary. Deadline pills turn amber only within 24 hours. The 320px test footer has previous as an icon, the grid button that opens the question sheet, and Next or Finish. In the Submit dialog the two buttons stay in reach while a long list of unanswered questions scrolls. Submission confirmation offers the submitted paper directly.
 - **Explicit states:** single- and multiple-choice instructions identify selection behaviour without revealing the key. The save line says saved, saving, offline or failed; exhausted audio allowances explain continued playback is recorded. Login exposes class joining and a reversible password visibility toggle. Signed-in join screens identify the current account and provide a way back.
-- **Motion.** The deck's keyframes, and what the old consoles still carry:
-  - 150ms control feedback, and the settings panels' 150ms ease-out `settings-enter` entrance.
+- **Motion.** The deck's keyframes, and what the shared primitives bring:
+  - 150ms control feedback.
   - A 2px hover lift on cards, on pointer devices (ours; the deck changes the border instead).
   - The splash's .35s fade and its bar.
-  - `qz-breath`, `qz-indet` and `qz-shimmer`: the splash, and skeletons on deck surfaces. Elsewhere the skeleton keeps shadcn's `animate-pulse`; spinners use Tailwind's `animate-spin` (`qz-spin` is defined and not yet used).
+  - `qz-breath`, `qz-indet` and `qz-shimmer`: the splash and the skeletons. A few small placeholders keep shadcn's `animate-pulse`; spinners use Tailwind's `animate-spin` (`qz-spin` is defined and not yet used).
   - `qz-pulse`, for the live dot.
   - `qz-marquee`, only when a title overflows, paused on hover and focus.
   - The vendored primitives' enter and exit (dialog, popover, select, dropdown menu), standing in for the deck's popover entrance.
   - The test builder outline's drag-and-drop reorder slide (dnd-kit); the deck draws a drop line instead.
 
-  Under `prefers-reduced-motion` the marquee, live dot, breath, shimmer and indeterminate bar each have a static state, not a shorter one: an ellipsis, a solid dot, a still mark, flat `--muted`, a fixed 40% bar. Everything else is cut to 0.01ms by the global reduced-motion block. Exam inputs remain stationary. The rebuilt consoles (R3–R5) replace the old consoles' motion with the deck's.
+  Under `prefers-reduced-motion` the marquee, live dot, breath, shimmer and indeterminate bar each have a static state, not a shorter one: an ellipsis, a solid dot, a still mark, flat `--muted`, a fixed 40% bar. Everything else is cut to 0.01ms by the global reduced-motion block. Exam inputs remain stationary. No animation goes on for ever for a reader who asked for less motion, on the Landing or on a page still loading.
 - **Audio player:** monochrome. A filled `--primary` play button, a thin `--secondary` track with a `--primary` fill. The engine's recording card (§11.3) is the one exception, as the deck draws it: its 6px track on `--muted` fills with the lime `--accent-c`, which marks progress. No waveform visualisation, no equaliser animation, no other colored accents.
-- **Front door:** sign-in, forgot password, join and change password share the brand frame, with the brand panel from 900px, except join, which stays one column. On join, the class name is large and there is one primary button. This is the first thing a new student sees — it should look calm and legitimate, not like a marketing page.
+- **Front door:** sign-in, forgot password, join and change password share the brand frame, with the brand panel from 900px, except join, which stays one column. On join, the class name is large and there is one primary button. This is the first thing a new student sees — it should look calm and legitimate, not like a marketing page, which is what the Landing is for (below).
 - **Dark mode:** in scope from R1.
   - The preference is light, dark or system, stored in `localStorage['quizzivy.theme']`.
   - `web/public/boot.js` applies it before paint, since the CSP allows no inline script.
   - Components read colour tokens rather than hard-coding colours. The exceptions: the brand art, which shows its on-dark files in dark because an image cannot read a token; `GoogleMark`, in Google's own colours; and the vendored primitives in `components/ui/`, which keep their `dark:` variants.
-  - Content surfaces keep a light `--paper` surface in dark mode (DG-35). The tokens exist, and each surface adopts them when it is rebuilt.
+  - Content surfaces keep a light `--paper` surface in dark mode (DG-35). The images and tables of a test and its result, a picture sent in a message and the class's QR code use it.
 - **Empty states:** one short sentence + one primary action. No illustrations.
 - **Vietnamese first.** Design for longer Vietnamese strings; avoid fixed-width labels.
+- **Dates name their year when they need it.** A date in another year more than half a year away is written with its year ("25/11/2027"), so a close next autumn does not read as last month (T-R11.15).
 - **Relative times, two forms** (D-017). A sentence (a page header, the dashboard, a notification, a card that stands alone) says when with `formatRelative` ("2 giờ trước", "hôm qua", then the date after six days). A table cell or a dense list, whose column header already names the moment, holds the bare value from `formatRelativeShort`: "vừa xong" under a minute, then minutes, hours, days to six and weeks to four ("3 ngày trước", "2 tuần trước"; "now", "3d ago", "2w ago" in English), then the date with its year. Such a cell does not wrap, is sized for "2 tuần trước", and its `<time>` carries the exact moment as its title. The test list's cards are a dense list in this sense: their "Sửa …" meta line takes the short form, with the exact moment as its title.
-- **Integrity UI follows the deck** (D8, decided 2026-09-26). On the student side since R3: the red timer under five minutes, the "Bạn vừa rời trang làm bài" dialog with its eye-off tile, "Giáo viên đã được báo" past the allowance under `flag`, and the danger toast for a blocked copy or paste (§10.2). The words stay plain: no sentence a student reads says "violation" or "cheating", and the product never concludes that a student cheated. The teacher's roster follows in R4; until then it keeps the calm rule: plain text, no alarm iconography.
+- **Integrity UI follows the deck** (D8, decided 2026-09-26). On the student side since R3: the red timer under five minutes, the "Bạn vừa rời trang làm bài" dialog with its eye-off tile, "Giáo viên đã được báo" past the allowance under `flag`, and the danger toast for a blocked copy or paste (§10.2). The words stay plain: no sentence a student reads says "violation" or "cheating", and the product never concludes that a student cheated. The teacher's side follows it since R4: one danger tone marks "Flagged" everywhere, and the words are as plain (§10.4).
+
+**The landing site** (R11, §9.1). It takes the app's tokens, font and icons, and has a scale and three breakpoints of its own, because it is a page to read and not a tool.
+
+- **Breakpoints:** 720, 960 and 1100px of the window. From 720 two columns stand side by side and the side padding goes from 18 to 28px; from 960 the header shows its links and actions in place of the menu; from 1100 the hero takes its largest title. The page is at most 1200px wide and centred, the questions and the notice 720px.
+- **Type,** in pixels, from the narrow width to the wide: the hero's title 36, 48 from 720 and 56 from 1100; the notice's title 30 and 40; a section's title 28 and 38; a row's title 23 and 30; a small heading 19 and 22; the lead 16 and 18; body text 16, 15 and 14.5; notes 13.5 and 12.5. The sizes are written where they are used, in `features/landing`, and are not tokens: no page of the app may use them.
+- **Controls** are 48px high in the hero, the form and the menu, and 44px on the system pages below 1024.
+- **The drawn shapes and the soft tints** behind the pictures belong to the Landing alone. The tile under a drawing keeps its light tint in dark mode, because the drawing's colours are in the file. All of them are decorative: a screen reader does not meet them.
 
 ---
 
@@ -3374,7 +3412,7 @@ Two authorities govern all schema and query work. Where they conflict, the Postg
 
 ### 13.3 Core tables
 
-Sketch, not final DDL. The agent produces real migrations after loading the skill.
+Sketches, not the DDL: the migrations in `Quizzivy/api` are the authority and `docs/plan/20-data-model.md` explains every table. Named only there, by its sections: a test's sections and units (§8, §19), a published version's frozen groups (§20), what a group's material binds (§18, §19), the counters of a shared recording (§21), who an assignment is for (§9), refresh tokens (§3), and the Word import's sources, runs and artifacts (§23 to §26).
 
 ```sql
 CREATE SCHEMA app;
@@ -3454,7 +3492,9 @@ A link is used by one `UPDATE … SET used_at` that names the hash and finds it 
 
 **Avatar sweeps** (R5, `00140_create_avatar_sweeps.sql`, D-050). `avatar_sweeps(user_id, swept_at)` records the anonymised accounts whose profile photo objects the daily housekeeping removed, once the prefix is empty; the app role may read and add rows and has no `UPDATE` or `DELETE`.
 
-**Retention** (R5, D16, `docs/plan/20-data-model.md` §55). The centre's three choices (§5.6) are applied every night by `cmd/maintenance retention-sweep`, run under its own role (§13.5) by `.github/workflows/retention-sweep.yml` at 03:00 in Ho Chi Minh City, which applies it only while the repository variable `RETENTION_SWEEP_ENABLED` is `true` and is a dry run otherwise. With `keep_answers_months` set, an attempt that has ended and whose assignment closed for that student before the cutoff has each answer's `payload` replaced by `{"removed": true}`: its scores, comments and grader stay, an attempt in progress is never touched, and the read paths show the answer as removed (`answerRemoved`, §15). Focus-loss events go once both their receipt and the student's close are older than `keep_focus_events_months`. With `anonymise_disabled_after_months` set, an account disabled before the cutoff is anonymised whatever its role, unless it owns a class or content or has an attempt in progress. Every comparison is a strict `<` on a UTC cutoff, every batch writes an audit entry with no actor, and under the defaults (answers kept for ever, focus-loss events 13 months, accounts never anonymised) it removes only focus-loss events. `getRetentionImpact` counts what tonight's run would do with the sweep's own queries (`shared/retention`).
+**Retention** (R5, D16, `docs/plan/20-data-model.md` §55). The centre's three choices (§5.6) are applied every night by `cmd/maintenance retention-sweep`, run under its own role (§13.5) by a timer on the server at 03:00 in Ho Chi Minh City. It removes something only while the server's `RETENTION_SWEEP_ENABLED` is `true` and is a dry run otherwise, and a run that fails sends the operator an email. With `keep_answers_months` set, an attempt that has ended and whose assignment closed for that student before the cutoff has each answer's `payload` replaced by `{"removed": true}`: its scores, comments and grader stay, an attempt in progress is never touched, and the read paths show the answer as removed (`answerRemoved`, §15). Focus-loss events go once both their receipt and the student's close are older than `keep_focus_events_months`. With `anonymise_disabled_after_months` set, an account disabled before the cutoff is anonymised whatever its role, unless it owns a class or content or has an attempt in progress. Every comparison is a strict `<` on a UTC cutoff, every batch writes an audit entry with no actor, and under the defaults (answers kept for ever, focus-loss events 13 months, accounts never anonymised) it removes only focus-loss events. `getRetentionImpact` counts what tonight's run would do with the sweep's own queries (`shared/retention`). The same run deletes consultation requests 12 months after they were made, which is what the notice promises and not one of the three choices (below).
+
+**Consultation requests** (R11, D18, D-71; `00156`, `00157`, `docs/plan/20-data-model.md` §61). `leads(id, full_name, phone_digits, interests, course_for, call_time, locale, privacy_notice_version, consented_at, status, note, handled_by, handled_at, created_at, updated_at)` holds what the landing site's form sent: personal data of a person with no account, given with consent for one purpose, a call back. It has no column for an IP address or a device, and a test pins the column list, so adding one takes a decision. The phone number is kept as its 9 to 15 digits, so one number written two ways is one value. The request and one email per recipient are written in one transaction, under an advisory lock on the number that also counts its requests of the last 24 hours. `organization_settings.lead_recipients` holds at most five addresses. The sweep deletes a request 12 months after `created_at`, with one audit row per batch and nothing of the person in it, and an Admin deletes one sooner on request.
 
 **Roles and permissions** (§5, plan 70 §4), from R2:
 
@@ -3772,7 +3812,7 @@ Use PG18's `OLD`/`NEW` in `RETURNING` to capture the diff in the same statement 
 - `sample_answer`, `transcript`, `is_correct`, and `accepted_answers` must never reach a student response. Enforce with explicit column lists — **no `SELECT *` in student-facing paths.** Add a test that asserts these keys are absent from `GET /app/attempts/:id`.
 - Least-privilege DB roles: the app connects with DML on `app` only, not as owner. Migrations run as a separate role. The app role only reads `permissions` and `student_like_roles`; on `roles` and `role_permissions` it holds only what the role commands write (`00129_grant_role_writes.sql`: insert roles, update their name, description, icon, colour, revision and `updated_at`, add and remove grants), never `DELETE` on `roles`. `users_last_admin` is the schema's first `SECURITY DEFINER` function: owned by the migrate role, with `search_path = pg_catalog, app, pg_temp` and EXECUTE revoked from PUBLIC (`docs/plan/20-data-model.md` §30).
 - `app.organization_settings` is one row (`id boolean PRIMARY KEY DEFAULT true CHECK (id)`, migration `00130`): the app role may `SELECT` and `UPDATE` it and has no `INSERT` or `DELETE` (§5.6).
-- **A third role, `quizzivy_maintenance`** (R5, D16), runs `cmd/maintenance`: `LOGIN`, `CONNECTION LIMIT 2`, owning nothing and with no `CREATE`, created by `scripts/provision-db.sh` (a migration cannot create a role) and granted by `00139_grant_maintenance_role.sql`, which fails when the role is missing. Its grants are column by column and only what the commands read and write: `INSERT` alone on `audit_log`, `DELETE` and a three-column `SELECT` on `attempt_events`, `UPDATE (payload)` on `attempt_answers`, the login columns of `users`, and nothing on `ai_usage_ledger`; `privileges_test.go` pins the list both ways. A trigger on `users` that fires for this role alone (`users_maintenance_guard`) refuses any update that does not leave the account anonymised, so a leaked credential can set no email or password hash and enable no account. The credential is held by the operator and the GitHub environment `production-maintenance`, never by the API.
+- **A third role, `quizzivy_maintenance`** (R5, D16), runs `cmd/maintenance`: `LOGIN`, `CONNECTION LIMIT 2`, owning nothing and with no `CREATE`, created by `scripts/provision-db.sh` (a migration cannot create a role) and granted by `00139_grant_maintenance_role.sql`, which fails when the role is missing. Its grants are column by column and only what the commands read and write: `INSERT` alone on `audit_log`, `DELETE` and a three-column `SELECT` on `attempt_events`, `UPDATE (payload)` on `attempt_answers`, the login columns of `users`, and nothing on `ai_usage_ledger`; `privileges_test.go` pins the list both ways. A trigger on `users` that fires for this role alone (`users_maintenance_guard`) refuses any update that does not leave the account anonymised, so a leaked credential can set no email or password hash and enable no account. The credential is held by the operator and by the server's maintenance container, never by the API.
 - **`messages` is append-only for the app role**, beside `attempt_events` and `audit_log` (R7, D17): no `UPDATE` or `DELETE`. The maintenance role deletes an anonymised account's direct and colleague conversations and may read only the columns that find them (ids and participants), never a body, a file name or a storage key. The app role may update `conversations.last_message_at` and nothing else there, and holds no `UPDATE` on `email_suppressions` or on `message_attachments` beyond its four preview columns (`00182`, written once by the backfill) and no `DELETE` on `conversation_reads` or `messaging_ties`.
 - Set-password tokens and import-sheet passwords are never stored in the clear: a link is stored as its SHA-256 (§13.3), and the token in the outbox and a sheet's passwords are sealed under keys derived from `SECRETS_KEY`, which the database never holds, and erased once sent, downloaded or expired.
 
@@ -3786,7 +3826,7 @@ Use PG18's `OLD`/`NEW` in `RETURNING` to capture the diff in the same statement 
 | B-tree skip scan | Passive | One multicolumn index serves more shapes — do not add redundant prefix indexes preemptively |
 | `NOT NULL NOT VALID` + `VALIDATE` | **Yes**, in migrations | Adds `NOT NULL` without a full-table lock |
 | Async I/O | Passive | Server-side; no schema impact |
-| Temporal constraints (`WITHOUT OVERLAPS`) | **No** in v1 | No business rule needs non-overlapping validity periods. Revisit for class scheduling. |
+| Temporal constraints (`WITHOUT OVERLAPS`) | **No** | One rule needs periods that never overlap, the centre's terms (R8), and an `EXCLUDE` constraint over `daterange` says it: a term is no key of another table. |
 | OAuth DB authentication | **No** | That is Postgres *connection* auth, unrelated to §5's application-level Google Sign-In. Do not confuse the two. |
 
 ### 13.7 Migrations
@@ -3801,7 +3841,7 @@ Use PG18's `OLD`/`NEW` in `RETURNING` to capture the diff in the same statement 
 ### 13.8 Query discipline
 
 - No `SELECT *` in application code.
-- Keyset pagination everywhere (`WHERE (created_at, id) < ($1,$2) ORDER BY created_at DESC, id DESC LIMIT $3`), not `OFFSET`. `uuidv7()` PKs make this natural.
+- Keyset pagination for what grows without end and is read newest first: messages, notifications, grades, an attempt's events (`WHERE (created_at, id) < ($1,$2) ORDER BY created_at DESC, id DESC LIMIT $3`), not `OFFSET`. `uuidv7()` PKs make this natural. A console's list with numbered pages takes `page` and `limit`, over an indexed order and a bounded page size.
 - `EXPLAIN (ANALYZE, BUFFERS)` any query touching `attempts`, `attempt_answers`, or `attempt_events` before merging.
 - N+1 is the default failure mode of the grading and monitor screens — one query for an attempt's answers, one query for an assignment's monitor rows.
 
@@ -3845,17 +3885,27 @@ The assistant's budget (D21) is six tables, migrations `00118` to `00123` (`docs
 **Component (Testing Library):** each form validates and submits; guards redirect correctly; a renderer test per `QuestionType`; integrity dialog states; audio player states (idle / playing / plays exhausted / seek blocked / load error).
 
 **E2E (Playwright + MSW or a seeded backend):**
-1. Admin logs in → creates a test with one of each question type **including audio** → publishes → assigns. Since R6 the editor also authors True / False / Not given, "Choose N", a word limit, matching and an essay with the IELTS rubric, and the preview draws each.
+1. A teacher logs in → creates a test with one of each question type **including audio** → publishes → assigns. Since R6 the editor also authors True / False / Not given, "Choose N", a word limit, matching and an essay with the IELTS rubric, and the preview draws each.
 2. Student logs in with **password** → starts → answers → reloads mid-test → answers persist → submits → sees result.
 3. **Join flow:** anonymous visitor opens `/join/:code` → sees class name → Google sign-in (mocked GIS) → account created, enrolled, lands on `/`.
 4. **Expired code** → plain error, no account created, nothing leaked about the class.
 5. Timer expiry auto-submits.
-6. Tab-switch fires `tab_hidden`, warning dialog appears, event lands on the admin integrity timeline.
+6. Tab-switch fires `tab_hidden`, warning dialog appears, event lands on the teacher's integrity timeline.
 7. Second tab on the same attempt supersedes the first; the first goes read-only.
 8. **Audio `maxPlays`:** play twice → play button disabled → **reload** → still disabled (server-authoritative).
 9. Student payload assertion: `GET /app/attempts/:id` contains no `isCorrect`, `sampleAnswer`, `transcript`, or `acceptedAnswers`, and none of the result-only keys `correctOptionIds`, `correctAnswers`, `correctMatches`, `correctOptionId`, `band` or `criteria`, nor an explanation, on a paper with every question type. A result read with the score, the answers and the explanations hidden carries none of those keys either.
 10. **Word import:** a Word exam and its key go from the Imports page to a draft test with its answers (`import.live.spec.ts`).
 11. A paper of every type (`seed/10-dev-question-types.sql`) from start to result: a student answers each type, a "Choose two" replacing its oldest pick and a word limit exceeded, and submits; the auto-marks follow §7; a teacher grades the essay by its criteria; the result shows the band, the criteria, the part tiles, the correct matches and the explanation's image (`question-types.live.spec.ts`).
+12. **Accessibility:** axe with the WCAG 2.2 A and AA rules, in both themes, on the Landing, the front door, the engine, a result and the system pages (`a11y.spec.ts`) and, over the development seed, on the three consoles (`a11y.live.spec.ts`). Any finding fails. `keyboard.spec.ts` goes through a whole attempt, a flashcards session, the gradebook's cells and the Landing without the pointer, and fails on a stop that looks the same with the focus as without it.
+13. **The landing site's build** on an origin of its own: its pages, the join box, the form's states and the status page (`landing.spec.ts`).
+
+The suites that need a running API are `*.live.spec.ts` and are kept to what only it can show: that the two sides meet. Each release's own (sharing, messages, sessions, flexible papers, lessons, the Admin console) are among them.
+
+**Guards that fail a build without a browser:**
+- `bundle-budget.test.ts` builds the app and holds each route in `web/bundle-budgets.json` to its budget (gzip JavaScript); `landing-bundle.test.ts` holds the Landing under 200 KB and free of the app's code. Raising a budget is a reviewed change to that file.
+- `ratelimit_walk_test.go` drives every limit past each of its windows, and `testdata/public_responses.golden` lists what each open operation answers (§6.5).
+- The design guards of §12: tokens and contrast, no raw colours, the page frame, the strings of both languages.
+- The contract checks: an operation declares its permission and its resources, and the two-teacher isolation suite reads both (§5).
 
 **Definition of done for any task:**
 - [ ] TypeScript strict passes; no `any` without a comment
@@ -3870,9 +3920,9 @@ The assistant's budget (D21) is six tables, migrations `00118` to `00123` (`docs
 
 ---
 
-## 15. Assumed API surface
+## 15. API surface
 
-Base `VITE_API_BASE_URL`, JSON, `Authorization: Bearer <access>`.
+Base `VITE_API_BASE_URL`, JSON, `Authorization: Bearer <access>`. The contract, `api/openapi.yaml` in `Quizzivy/sdk`, is the authority on every shape, permission and limit; this list says what each operation is for and what it refuses. A line may hold several operations of one path.
 
 ```
 # public (unauthenticated — rate-limited, §6.5)
@@ -3886,6 +3936,11 @@ GET    /public/organization             -> {name, shortName, website, contactEma
                                           everyone, Cache-Control public 300 s, 120/min and 2,000/h per IP
 GET    /public/organization/logo        ?variant=light|dark&v=<sha256> -> the logo bytes, nosniff, a PNG attachment; 404
                                           when there is none; 300/min per IP
+POST   /public/leads                    the landing site's form (R11, §9.1): {fullName, phone, interests ⊆ ielts|toeic|
+                                          communication|kids|business, courseFor self|child|company, callTime any|morning|
+                                          afternoon|evening, locale, consent: true, privacyNoticeVersion, website?} → 202
+                                          {received: true}, always the same; at most 4 KiB; 3/min and 10/h per IP;
+                                          `website` is the field no person sees
 POST   /join/preview                    {joinCode} → {classId, className, teacherName, schedule, room}, exactly
                                           these five keys (R8); schedule is ClassSchedule {slots, label} or null
                                           and room derived, read only for a usable code (§6.5)
@@ -3968,7 +4023,8 @@ GET    /teacher/summary?audience=      → TeacherSummary {liveAssignments,answe
 GET    /teacher/tests?include=shared&status=&tag=&q=&page=&limit=
                                         include=shared adds the live tests shared with the caller, each with its
                                           access; without it the caller's own tests, an Admin's too
-POST   /teacher/tests | GET /:id | PATCH /:id
+POST   /teacher/tests | GET /:id | PATCH /:id | DELETE /:id
+                                        DELETE takes an archived test nothing references (content.tests.write; the owner's);
                                         every Test carries access (owner | edit | use; scope.all reads as owner),
                                           owner and sharedWith (0 for a reader who is neither its owner nor
                                           scope.all); 403 SHARE_READ_ONLY for a Can-use write, SHARE_OWNER_ONLY for
@@ -3991,6 +4047,13 @@ GET    /teacher/tests/:id/versions      → the versions, newest first: {version
 GET    /teacher/tests/:id/versions/:version/diff?against=previous|draft|<n>
                                         → {from, to, changes}; reads only, 400 for the version itself, 404 for a missing
                                           version or another teacher's test, 422 when a group cannot be read back
+POST   /teacher/tests/:id/versions/:version/current {expectedUpdatedAt} → Test: this version is the one new
+                                          assignments take (content.tests.publish)
+POST   /teacher/tests/:id/versions/:version/draft {expectedUpdatedAt} → Test: the draft becomes a copy of this version
+                                          (content.tests.write)
+DELETE /teacher/tests/:id/versions/:version  the owner's, when nothing uses it (content.tests.publish)
+GET    /teacher/tests/:id/preview?version=  → the paper a student would receive, from a published version and never the
+                                          draft; 409 TEST_NOT_PUBLISHED without one
 POST   /teacher/tests/:id/duplicate
 POST   /teacher/tests/:id/questions/move  {expectedUpdatedAt, questionId, to: {sectionId, groupId|null, index},
                                           expectedGroupRevisions: [{groupId, revision}]} (one or two, once each,
@@ -4017,7 +4080,7 @@ POST   /teacher/tests/:id/questions/move  {expectedUpdatedAt, questionId, to: {s
 GET    /teacher/questions?setId=&type=&tag=&tagMatch=any|all&level=&skill=&hasAudio=&q=&page=&limit=
                                         setId lists a set the caller reads, in set order, with its facets (R7;
                                           content.questions.write)
-POST   /teacher/questions?forTestId= | PATCH /:id?setId= | DELETE /:id
+POST   /teacher/questions?forTestId= | GET /:id | PATCH /:id?setId= | DELETE /:id
                                         forTestId puts the question in the owner's bank of a test the caller may
                                           edit; setId edits in a set's context, forking as editTestQuestion does;
                                           PATCH takes expectedUpdatedAt (R7) and answers 409 STALE_WRITE naming the
@@ -4029,6 +4092,20 @@ POST   /teacher/questions?forTestId= | PATCH /:id?setId= | DELETE /:id
                                         options[].id and blanks[].id: sent with an id the question holds, the row is
                                         updated in place; sent without one, or with a foreign id, it is created; not
                                         sent, it is deleted. A create ignores the ids it is sent
+POST   /teacher/questions/:id/duplicate?forTestId= → 201 the copy, a new bank question no test references yet; with
+                                          forTestId in the bank of that test's owner
+POST   /teacher/questions/tags          {questionIds (1-200), tags (1-20)} → {updated}: adds the tags and removes none;
+                                          a question that has them all is not counted
+GET    /teacher/question-groups?q=&status=active|archived|all&tag=&page=&limit=   (workspace.teacher) → the bank's groups
+                                          (§7.3), without members' keys or transcripts
+POST   /teacher/question-groups         {bundle, ownerSectionId?, expectedTestUpdatedAt?} → 201: a group of the bank, or of a
+                                          draft's section. A bank group's writes need content.questions.write and a
+                                          section's content.tests.write; the other key alone is 403
+GET    /teacher/question-groups/:id | PUT | DELETE   the whole group at once; a write names the revision it read (and a
+                                          section's group the test's updatedAt), else 409 STALE_WRITE; a bank group is
+                                          deleted only once archived
+POST   /teacher/question-groups/:id/copy → an independent copy, with fresh ids, in the bank or a draft's section
+PATCH  /teacher/question-groups/:id/archive {archived, expectedRevision}   a bank group only
 POST   /teacher/media?defaultMaxPlays=  multipart → MediaAsset (validates mime, size, duration, quota)
 GET    /teacher/media?kind=&unused=&q=&page=&limit=   rows, totalBytes, facets and usage (library, held and pending bytes) against the quota
 PATCH  /teacher/media/:id               {displayName?, defaultMaxPlays?} → the library row
@@ -4037,7 +4114,8 @@ POST   /teacher/media/:id/replace       multipart → {asset, repointed: {questi
 DELETE /teacher/media/:id               409 if referenced by a published version; 409 MEDIA_IN_USE_ELSEWHERE {count} when
                                           another teacher's content uses it, naming none of it (R7); 200 → {id, bytes,
                                           url, usedIn, deleteAt}
-GET    /teacher/assignments?status=&classId=&classId=&q=&page=&limit= | POST | GET /:id | PATCH /:id
+GET    /teacher/assignments?status=&classId=&classId=&q=&page=&limit= | POST | GET /:id | PATCH /:id | DELETE /:id
+                                        DELETE takes a draft, or a closed one nobody started;
                                         rows carry questionCount; classId repeats (any of them)
                                         PATCH 409 ASSIGNMENT_LOCKED while the assignment is open and the
                                         body changes testVersionId, durationMinutes or maxAttempts;
@@ -4051,6 +4129,9 @@ GET    /teacher/assignments?status=&classId=&classId=&q=&page=&limit= | POST | G
                                         gradebook {category test|homework, weight 0-100} (R9): omitted,
                                         test, 10 on a POST and the stored values on a PATCH; never locked
 POST   /teacher/assignments/:id/extend  {minutes,notify?} → Assignment; 409 ASSIGNMENT_CLOSED when closed
+POST   /teacher/assignments/:id/reopen  {closesAt, reason} → Assignment; 409 ASSIGNMENT_NOT_CLOSED while it is open
+GET    /teacher/assignments/:id/answers?questionId=   (teaching.grading) → one question's answers from every attempt
+                                          handed in, with its place on the paper and the ids of those graded by hand
 POST   /teacher/assignments/:id/duplicate {classIds} → 201 Assignment, a draft (gradebook copied); 409 TEST_NOT_PUBLISHED
 GET    /teacher/assignments/:id/item-analysis → {handedIn, items:[{questionId,number,type,promptExcerpt,
                                           answered,correctRate|null}]}, hardest first
@@ -4064,6 +4145,10 @@ DELETE /teacher/assignments/:id/student-overrides/:studentId
 GET    /teacher/assignments/:id/attempts  → rows incl. integrity + audio summary and activeSeconds (F1); a row carries extendedTo
                                           when the student's own override closes later than the assignment's
                                           effective close, and not otherwise
+GET    /teacher/attempts?status=&flagged=&pendingGrading=&page=&limit=   (teaching.grading or
+                                          teaching.attempts.intervene) → attempts across the caller's assignments
+POST   /teacher/attempts/:id/flag       {flagged, reason?} → Attempt; audited; 409 ATTEMPT_VOIDED
+PATCH  /teacher/attempts/:id/note       {note (≤ 2000)|null}: for the staff who grade, never on an /app/* answer
 POST   /teacher/attempts/:id/extend     {minutes,reason}; a flexible attempt is then moved through
                                           each window scheduled ahead, and answered so (§13.9)
 POST   /teacher/attempts/:id/reset      {reason}
@@ -4105,7 +4190,8 @@ PATCH  /teacher/classes/:id             {name, description, scheduleLabel, room,
 DELETE /teacher/classes/:id             archived only, else 409 RESOURCE_NOT_ARCHIVED;
                                           409 RESOURCE_REFERENCED {referencedBy}, attendance for a class
                                           with a mark (R8); its series and sessions go with it
-POST   /teacher/classes/:id/members | DELETE /teacher/classes/:id/members/:userId
+GET    /teacher/classes/:id/members?q=&page=&limit=   (people.students.read) → members with joinedVia and joinedAt
+POST   /teacher/classes/:id/members     {userId} | DELETE /teacher/classes/:id/members/:userId
 GET    /teacher/classes/:id/join-code   → {code, hint, legacy, expiresAt, maxUses, usesCount}
                                           Cache-Control no-store; code null for one sealed under a key
                                           the server no longer holds; legacy always false (R5);
@@ -4499,10 +4585,20 @@ GET    /admin/overview                  (workspace.admin) → {organizationName,
                                           attention, recentChanges|null, storage|null}: people and dailyActive need
                                           people.users.manage, classes scope.all, recentChanges system.audit.read, storage
                                           system.settings.write; attention rows with a count of zero are left out
-GET    /admin/summary                   (workspace.admin) → {mustChangePassword|null}: null without people.users.manage
+GET    /admin/summary                   (workspace.admin) → {mustChangePassword|null, newLeads|null}: null without
+                                          people.users.manage and system.leads
 GET    /admin/usage                     (system.settings.write) → {seats, teachers, storage, media, imports, email, database,
                                           attemptsKept, aiCredits|null, warnAtPercent}: each limit resolved as §5.6 says,
                                           null where there is none
+
+# admin: consultation requests (system.leads, Admin only; R11, §9.1)
+GET    /admin/leads?status=new|contacted|closed&q=&page=&limit=   → the requests, newest first; q matches the name without
+                                          case or accents, or the number by its digits
+GET    /admin/leads/:id                 → Lead
+PATCH  /admin/leads/:id                 {status?, note? (≤ 1000)|null} → Lead; a new status records who and when. Audited as
+                                          lead.updated: the status before and after and whether the note changed, never
+                                          the note, the name or the number
+DELETE /admin/leads/:id                 → 204, for good; audited as lead.deleted, without the person
 
 # admin: AI credits (ai.credits.manage)
 GET    /admin/ai/credits                → {month, pool, daysToGo, onPace, withinPool, allowances, active, idle,
@@ -4556,6 +4652,9 @@ GET    /app/attempts/:id                → Attempt + questions + serverTime + a
 PATCH  /app/attempts/:id/answers        {sessionId,answers:[...],events:[...],activeMs?} → {savedAt, serverTime, deadlineAt}
 POST   /app/attempts/:id/events         standalone flush (sendBeacon path); takes activeMs? as a save does (F1)
 POST   /app/attempts/:id/audio-play     {questionId,sessionId?} → {plays, maxPlays}; 409 SESSION_SUPERSEDED | ATTEMPT_CLOSED | DEADLINE_PASSED
+POST   /app/attempts/:id/group-audio-play {recordingId, playId, sessionId} → the count of a recording a group shares
+                                          (§11.5); a playId sent again counts once, and for another recording is 409
+                                          PLAY_ID_CONFLICT; else as audio-play
 POST   /app/attempts/:id/submit         idempotent; 409 if already closed; 409 DEADLINE_NOT_REACHED
                                           {deadlineAt} for timer_expired more than 5 s early
 GET    /app/attempts/:id/result         → Attempt + review policy + sections + questions,
@@ -4662,37 +4761,47 @@ The teacher's lists return `{ items, page, pageSize, total }` with the list's ow
 
 ---
 
-## 16. Delivery phases
+## 16. How it was delivered
 
-Each phase ends deployable. Do not start the next with the current one red.
+Each phase and each release ended deployable, and none started while the one before it was red. The plan files keep the tasks and what was built in place of what was planned.
+
+**Phases 0 to 4** built v1's one capability, test-taking, from end to end:
 
 | Phase | Deliverable | Exit criteria |
 |---|---|---|
-| **0 — Scaffold** | Vite app, Tailwind, shadcn (neutral), router, i18n, API client, lint/test/CI. **PostgreSQL skill installed**; `app` schema + users/identities/classes migrations. R2 bucket + credentials. | `pnpm dev/test/build` green; `/login` renders; migrations clean |
-| **1 — Auth, join, shells** | Password login, Google login, refresh + rotation, **join-code flow end-to-end**, guards, both layouts, settings | E2E 2, 3, 4 pass |
-| **2 — Admin authoring** | Tests list, builder (all 5 types), question bank, **media upload + validation**, publish + version snapshot | E2E 1 passes |
-| **3 — Assign & take** | Assignment create/list, student home, intro, **take-test engine**, **audio player**, **integrity capture** | E2E 5, 6, 7, 8 pass |
-| **4 — Grade & results** | Monitor, attempt review + integrity timeline, grading with sample answers, result page honoring review + transcript flags | Full E2E suite green, incl. 9 |
-| **5 — Hardening** | Perf budgets, a11y pass, empty/error audit, mobile QA at 360px, rate-limit verification, `EXPLAIN` review of hot queries | Lighthouse a11y ≥ 95; budgets met; no seq scans on hot paths |
+| **0: Scaffold** | Vite app, Tailwind, shadcn (neutral), router, i18n, API client, lint/test/CI. **PostgreSQL skill installed**; `app` schema + users/identities/classes migrations. R2 bucket + credentials. | `pnpm dev/test/build` green; `/login` renders; migrations clean |
+| **1: Auth, join, shells** | Password login, Google login, refresh + rotation, **join-code flow end-to-end**, guards, both layouts, settings | E2E 2, 3, 4 pass |
+| **2: Authoring** | Tests list, builder (all 5 types of the time), question bank, **media upload + validation**, publish + version snapshot | E2E 1 passes |
+| **3: Assign & take** | Assignment create/list, student home, intro, **take-test engine**, **audio player**, **integrity capture** | E2E 5, 6, 7, 8 pass |
+| **4: Grade & results** | Monitor, attempt review + integrity timeline, grading with sample answers, result page honoring review + transcript flags | Full E2E suite green, incl. 9 |
 
-P1 after v1: presigned direct-to-R2 upload, CSV import (students, questions), password self-signup with email verification, dark mode, per-student time accommodations, per-question analytics.
+Phase 5, hardening, was never run as a phase. Its tasks were taken by the releases below, most of them by R9 and R11 (`docs/plan/15-phase-5.md` says where each went).
 
-The next accepted milestone is [production Word exam import](quizzivy-word-import-spec.md),
-implemented through [the six-stage delivery plan](plan/17-word-import.md) and
-[teacher workflow](plan/18-word-import-ux.md). The supplied document defines the
-target rather than current availability. Existing free-form `.docx` and `.doc`
-documents, explicit answer evidence, shared context, semantic formatting,
-recoverable review and atomic draft creation are required before general release.
-Imported and manually authored exams must share rendering, publication and
-grading contracts. Missing answers remain unknown; OCR, answer generation and
-automatic publication are excluded. PDF input is limited to a text layer (D-10) unless the teacher asks for "Read with AI" (below), and a test pasted as plain text is accepted as an exam source too (D-11). Each accepted detailed
-contract updates the relevant sections above and OpenAPI before implementation.
+**The Word import** ([its specification](quizzivy-word-import-spec.md), [the delivery plan](plan/17-word-import.md), [the teacher's workflow](plan/18-word-import-ux.md)) came between the phases and the redesign, and runs in production with its worker since 2026-09. Existing free-form `.docx` documents, explicit answer evidence, shared context, semantic formatting, recoverable review and atomic draft creation are what it is held to. Imported and manually authored exams share rendering, publication and grading contracts. Missing answers remain unknown; OCR, answer generation and automatic publication are excluded. PDF input is limited to a text layer (D-10) unless the teacher asks for "Read with AI" (below), and a test pasted as plain text is accepted as an exam source too (D-11). A `.doc` file is accepted only where `IMPORT_LEGACY_DOC` is set, and production does not set it.
 
-**D4, the deck update and the AI assistant** (v0.11.0; `docs/plan/74d-d4-deck-update.md`). The release after R4 rebuilds the take-test engine, the builder's shared content and the three previews to the v2 deck, and adds the AI assistant (D19 to D22): the provider adapter and its tiers (T-D4.30), the credits (T-D4.31), the sixteen operations (T-D4.32), "Read with AI" in the import (T-D4.33), the teacher's surfaces and Settings › AI assistant (T-D4.34 to T-D4.39), and these documents (T-D4.40). It ships when, with the key unset, every AI operation answers 501 and no entry point is drawn; with the key set, a live smoke meters one generation, one score suggestion and one scanned page and reads them back from the ledger; and a reservation that would overspend the pool is refused by its constraint. The Admin's AI credits page is R5's (T-R5.35), on D4's operations.
+**Phase R, the redesign**, rebuilt every screen to the deck and added the rest of the product (`docs/plan/70-redesign-overview.md`):
 
-**R5, the Admin console and email** (v0.12.0; `docs/plan/75-r5.md`). Built on `work/redesign-r5`: the contract steps R4 owed, the legacy join-code lookup's removal with its constraint and the `getDashboard` fields (T-R5.1), email through the outbox and Resend (T-R5.2), set-password links (T-R5.3), activity and statuses (T-R5.4), the organization settings, its logo and the sign-in policy (T-R5.5 to T-R5.7), the roles API (T-R5.8), the Admin's user management, transfer and classes across teachers (T-R5.9 to T-R5.11), the audit log's read model and export (T-R5.12), XLSX reading (T-R5.13), the user import (T-R5.14), the data export (T-R5.15), the daily housekeeping (T-R5.16), the retention sweep and removed answers (T-R5.17a, T-R5.17b), the Admin's readings (T-R5.18), the API reference (T-R5.19), the console's shell and its screens (T-R5.20, T-R5.22a to T-R5.29), the Overview with the stacked bar chart and the sidebar's Users badge (T-R5.21), the AI credits page (T-R5.35), the deck's geometry as the primitives' only geometry (T-R5.30), the v0.7.0 `/admin` alias removed from the server (T-R5.36, with `GET`/`POST /admin/classes` taken out of it first by D-053; the web's redirect of an old `/admin/*` bookmark stays, §5.4), the security suite and the Admin console's live E2E (T-R5.31), and the documents brought up to all of it (T-R5.32). Every Admin console screen was checked in the browser against the deck at 360, 768, 1024, 1280 and 1440, light and dark (T-R5.33). Released as v0.12.0 (T-R5.34, spec 0.116); only the post-release steps of `75-r5.md`'s release checklist remain: the deploy and its smoke on production, the retention workflow's dry run there before `RETENTION_SWEEP_ENABLED` is set, the tag and the back-merge, and the week's compute hours of the previous database (PR-7).
+| Release | Version | What it brought | Plan |
+|---|---|---|---|
+| R1 | v0.7.0 | The deck's foundations and the front door; dark mode | `71-r1.md` |
+| R2 | v0.8.0 | Permissions, ownership, `/teacher`, encrypted join codes | `72-r2.md` |
+| R3 | v0.9.0 | The student's console and the engine | `73-r3.md` |
+| R4 | v0.10.0 | The teacher's workspace, notifications in the app, item analysis, overrides per student | `74-r4.md` |
+| D4 | v0.11.0 | The deck's second version; the AI assistant | `74d-d4-deck-update.md` |
+| E1 | v0.11.6 | A question dragged into and out of a group | `74e-e1-group-move.md` |
+| R5 | v0.12.0 | The Admin console, email, set-password links, user import, data export, retention | `75-r5.md` |
+| R6 | v0.13.0 | Eight question types, bands and rubrics, media in a prompt | `76-r6.md` |
+| R7 | v0.14.0 | Sharing between teachers, messages, notifications by email | `77-r7.md` |
+| F1 | v0.14.1 | Strict and flexible assignments | `77f-f1-assignment-modes.md` |
+| R8 | v0.15.0 | The timetable, the calendar, attendance, terms | `78-r8.md` |
+| F2 | v0.15.1 | Messages to any student and between colleagues | `77g-f2-messaging.md` |
+| R9 | v0.16.0 | The gradebook, Reports, the student's grades | `79-r9.md` |
+| R10 | v0.17.0 | Word lists, flashcards, courses, lessons and video | `80-r10.md` |
+| R11 | v1.0.0 | The landing site and consultation requests (opened early, in v0.13.9 and v0.13.10), limits, accessibility, budgets and the reconciliation for 1.0 | `81-r11.md` |
 
-**R6, question types and scoring** (v0.13.0; `docs/plan/76-r6.md`). Built on `work/redesign-r6`: the migrations `00145` to `00154` (T-R6.1a, T-R6.1b, T-R6.2b), the contract for True / False / Not given, matching, the essay, "Choose N" and the word limit (T-R6.2), media inside a prompt and an explanation (T-R6.2b, T-R6.5b, T-R6.10b), the bank's validation and storage (T-R6.3), publish, draft from version, duplicate and preview (T-R6.4), the student projection (T-R6.5), auto-marking (T-R6.6), manual grading on a band with rubric criteria (T-R6.7, T-R6.11), the result projection and its tiles (T-R6.8, T-R6.12), the question editor, the builder, groups and the bank list (T-R6.9a, T-R6.9b), the engine (T-R6.10), the Word import's mapping (T-R6.13), the AI assistant for the new types (T-R6.16), the seed and the live E2E of every type (T-R6.14), and these documents (T-R6.15). Released as v0.13.0 (spec 0.119); what remains of `76-r6.md` is the owner's release steps and the deck comparisons of T-R6.10 (paper s2) and T-R6.16 (768 and 1440): before the merge, the rehearsal of `00145` to `00154` on a branch of the previous database, the exam-window and import check and the look for long transactions; after it, the deploy and its smoke on production, the tag and the back-merge. v0.13.1 (spec 0.120) adds R6-21's authoring follow-ups (#811), web only. Patch v0.13.2 (N-04, D-079) lets the AI assistant read and write every question type.
+**After 1.0** the order is the pilot with one real class, then what the owner and the parents need, with the running of the service beside them (`docs/plan/82-after-v1.md`). Still not built from the list first set aside for after v1: uploads straight to R2 and self-signup with a password. Time accommodations per student, an analysis per question, dark mode and the import of students from a file have shipped.
+
+**D4, the deck update and the AI assistant** (v0.11.0; `docs/plan/74d-d4-deck-update.md`) rebuilt the take-test engine, the builder's shared content and the three previews to the v2 deck, and added the AI assistant (D19 to D22): the provider adapter and its tiers, the credits, the sixteen operations, "Read with AI" in the import, the teacher's surfaces and Settings › AI assistant. With the key unset, every AI operation answers 501 and no entry point is drawn; a reservation that would overspend the pool is refused by its constraint. The Admin's AI credits page came with R5 (T-R5.35), on D4's operations.
 
 The native source intake checkpoint is configured separately from learner media.
 `IMPORT_S3_BUCKET` names a separate private bucket; `IMPORT_WORK_DIR` is an absolute,
@@ -4800,8 +4909,9 @@ answer line under a question, `Answer: B`, `Ans: B`, `Answer - B`, `Key: B` or
 `Đáp án: B`; lower-case option letters; a bare `1:` as a question label; a bare roman
 numeral on its own line, and a named part such as `Part A` or `Bài tập 1`, as headings
 and never as the title; and a run of three or more underscores as a gap. `Answer: Not
-given` gives a short answer the teacher fixes in review, because true / false / not given
-is not a question type before R6. **A one-line answer key is read for every format, Word
+given` is the key of a True / False / Not given question where the part's instruction
+names the three values (R6, T-R6.13), and elsewhere gives a short answer the teacher
+fixes in review. **A one-line answer key is read for every format, Word
 and PDF files too** (#233): `Answer key: 1-B 2-C`, also `Answers:`, `Key:` and `Đáp án:`
 before the pairs, whose separator is `-`, `:`, `.` or `)`, is the key's entries when it
 holds at least two pairs, so `Đáp án: 1-B 2-C` is no longer attached to the last question
@@ -4880,8 +4990,8 @@ converted DOCX and raster output are revalidated. Source, renderer, immutable im
 and artifact identities accompany the rendition. Layout and legacy conversion
 require explicit review; visual source pages do not imply a question-coordinate map.
 A single Docker slot prevents orphan/retry overlap, and the container's independent
-deadline remains active after worker failure. This tool is not yet public legacy
-intake or production activation.
+deadline remains active after worker failure. Production runs its worker without this
+converter, so it takes no `.doc` file (O-24).
 
 Private stage artifacts have a durable reservation before object storage, pinned
 by source revision, role, run, claim and component configuration. Pending bytes
@@ -4915,9 +5025,8 @@ marks are removed from the proposed learner prose.
 Every meaningful block remains in the coverage ledger. Unassigned ranges, private
 branches, uncertain structure, default points and unresolved fidelity are findings.
 Source comments, hidden/revised text and fields are never automatically copied into
-learner prose. This initial recognizer handles labeled choice structures; grouped
-cloze, typed/written keys, saved profiles and assisted free-form recognition remain
-open. A proposal is not a reviewed draft or approval to commit an assessment.
+learner prose. What it reads, form by form, is `docs/plan/17-word-import.md`'s list. A
+proposal is not a reviewed draft or approval to commit an assessment.
 
 An internal runner stops cooperating processors on timeout, lease loss or shutdown.
 Processing runs outside transactions. Only a current claim can store a bounded
@@ -4930,11 +5039,10 @@ and stores candidate content privately. Its bounded result contains only lineage
 and artifact-set identities. The API does not start this worker or require Docker.
 One synchronous job per process, database lease limits, a 512 MiB Go soft-memory
 target, a five-minute job deadline and the converter's separate hard limits are
-conservative development defaults, not the approved production capacity envelope.
-Full domain validation, public processing controls and production supervision
-remain required before release.
+conservative defaults, and production runs on them: what the import should be sized
+for waits for figures from real use (D-07, O-24).
 
-Thuong approved two ownership/recovery policies for this milestone:
+Thuong approved two ownership/recovery policies for the import and the groups:
 
 - Groups and shared materials belong to independent editable copies. Saving a
   dependent group to the bank or copying it into another test carries every
@@ -4953,7 +5061,8 @@ Thuong approved two ownership/recovery policies for this milestone:
   Section-owned group editing uses the same recovery gate and outbox. An explicit
   route exit first confirms local persistence; save-and-leave flushes both content
   and outline. Test title/outline and standalone questions are not stored locally.
-  Import review and standalone authoring recovery still require integration.
+  The import's review and a standalone question's editor have no such recovery: they
+  rely on their saves and on the question asked before leaving.
 
 ---
 
@@ -4961,16 +5070,16 @@ Thuong approved two ownership/recovery policies for this milestone:
 
 All original open questions are closed. These sub-decisions were made while implementing the answers, and are the ones most likely to want changing.
 
-1. **Self-join is Google-only** (§6.3). Password self-signup needs verified email, which needs an email provider. If Thuong wants that in v1, add Resend/SES and an `email_verifications` table — the join flow itself is unchanged. *Decide before Phase 1.*
+1. **Self-join is Google-only** (§6.3). Password self-signup needs a verified email. The product sends email since R5, so what is left is the verification: an `email_verifications` table, its message and its page. *Non-blocking; the pilot will say whether a first class includes children with no email address, which is another question (`docs/plan/82-after-v1.md`, T-V11.11).*
 2. **No admin approval queue for self-join** (§6.5). Rotate-and-remove is judged sufficient for a small practice. If enrolments become high-volume or a code leaks in practice, add a `pending` membership state. *Non-blocking.*
-3. **mp3 and m4a only** (§11.1). Covers every current browser with no transcoding. Adding `.ogg`/`.wav` means a transcoding pipeline or a Safari support matrix. *Decide before Phase 2.*
-4. **Cloud AI processing is on for the assistant's features** (D19), **with per-feature minimisation** (D20) **and a pool-constrained budget** (D21), decided by Thuong on 2026-10-10. The provider is Anthropic's API. Each feature sends only what it needs and none sends a student's name, email or id (§15). The centre's $200 a month is a hard stop that only credits an Admin adds can lift, and the product bills nobody (§13.10). Removing `ANTHROPIC_API_KEY` turns the assistant off and changes nothing else. *Two pieces stay open and block nothing: the student-facing sentence about cloud processing on the Test intro waits for Thuong's wording and is not built, and the provider account's data-retention setting is his to confirm before the key is set in production (`docs/plan/70-redesign-overview.md` §10).*
+3. **mp3 and m4a only** (§11.1). Covers every current browser with no transcoding. Adding `.ogg`/`.wav` means a transcoding pipeline or a Safari support matrix. *Kept through v1.0; nobody has asked.*
+4. **Cloud AI processing is on for the assistant's features** (D19), **with per-feature minimisation** (D20) **and a pool-constrained budget** (D21), decided by Thuong on 2026-10-10. The provider is Anthropic's API. Each feature sends only what it needs and none sends a student's name, email or id (§15). The centre's $200 a month is a hard stop that only credits an Admin adds can lift, and the product bills nobody (§13.10). Removing `ANTHROPIC_API_KEY` turns the assistant off and changes nothing else. *Two pieces stay open and block nothing: the student-facing sentence about cloud processing on the Test intro waits for Thuong's wording and is not built, and the provider account's data-retention setting is his to confirm (`docs/plan/70-redesign-overview.md` §10). Both belong to the work on learners' data (T-V11.10).*
 
 ---
 
 ## 18. Working agreement for the AI agent
 
-- Read this spec fully before starting any phase. Where §5, §6, §7, §10, §11, §12, or §13 is ambiguous, ask **one** precise question rather than guessing.
+- Read the sections a task touches, and §1, before starting it. Where §5, §6, §7, §10, §11, §12, or §13 is ambiguous, ask **one** precise question rather than guessing.
 - Install and consult the `postgres-best-practices` skill before writing any DDL or non-trivial SQL. Cite the PG18 docs section for any version-specific construct.
 - Propose before adding a dependency or deviating from §2, §12, or §13.
 - Any endpoint reachable without a session gets a rate limit and a leak review in the same PR.
@@ -4979,4 +5088,4 @@ All original open questions are closed. These sub-decisions were made while impl
 - When touching `features/take-test/`, `features/integrity/`, or `features/media/`, run their unit tests before and after every change.
 - Never remove a failing test to make CI green; fix it or flag it.
 - Keep this document current: when a decision changes, edit the section and record it in the changelog at the top.
-- The version is numbered at release, not per PR. On an integration branch (`develop`, `work/**`) a task PR never edits the version line: it adds its bullets under the one heading `**Changes pending (R<k>, v<version>)**` (R5's was `(R5, v0.12.0)`), each starting with its task id (`T-R5.15 §15 …`). The release PR sets the version line to the next free number and renames that heading `**Changes since v0.NNN**`, where NNN is the version the release replaces. A hotfix off `main` numbers itself, and its back-merge carries the number down.
+- The version is numbered at release, not per PR. On an integration branch (`develop`, `work/**`) a task PR never edits the version line: it adds its bullets under the one heading `**Changes pending (R<k>, v<version>)**` (R5's was `(R5, v0.12.0)`), each starting with its task id (`T-R5.15 §15 …`). The release PR sets the version line to the next free number (1.0 is v1.0.0's; 1.1 follows) and renames that heading `**Changes since v0.NNN**`, where NNN is the version the release replaces. A hotfix off `main` numbers itself, and its back-merge carries the number down.
