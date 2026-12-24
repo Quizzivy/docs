@@ -80,6 +80,7 @@ DOCS = [
     ("docs", "docs/plan/79-r9.md", "Plan-79-R9", "79 R9: Insights (v0.16.0)", "Redesign (Phase R)", None),
     ("docs", "docs/plan/80-r10.md", "Plan-80-R10", "80 R10: Learn (v0.17.0)", "Redesign (Phase R)", None),
     ("docs", "docs/plan/81-r11.md", "Plan-81-R11", "81 R11: Landing, leads, v1.0 (v1.0.0)", "Redesign (Phase R)", None),
+    ("docs", "docs/plan/82-after-v1.md", "Plan-82-After-V1", "82 After v1.0: pilot, owner's view, operations", "Redesign (Phase R)", None),
     ("api", "docs/setup/ci.md", "Setup-CI", "API: CI", "Setup and operations", None),
     ("api", "docs/setup/deploy.md", "Setup-Deploy", "API: deploying", "Setup and operations", None),
     ("api", "docs/setup/dns.md", "Setup-DNS", "DNS for quizzivy.com", "Setup and operations", None),
