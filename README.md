@@ -1,8 +1,16 @@
 # Quizzivy
 
-Web app for a private English-teaching practice. Students take tests assigned by
-their teacher; the teacher builds tests, assigns them, monitors attempts, grades
-open answers, and reviews results.
+Web app for a private English-teaching centre. Teachers build tests, assign them,
+watch attempts, grade the open answers and read the results, with word lists,
+courses, a timetable and messages beside them. Students join a class with a code
+and take its tests. An Admin runs the centre.
+
+| Address | What it is |
+|---|---|
+| [`quizzivy.com`](https://quizzivy.com) | the landing site: what Quizzivy is, a request for a call back, the privacy notice, the service's status |
+| [`my.quizzivy.com`](https://my.quizzivy.com) | the students' app, and where a class code or link leads |
+| [`portal.quizzivy.com`](https://portal.quizzivy.com) | the staff's: the teacher's workspace and the Admin console |
+| `api.quizzivy.com` | the API behind the three |
 
 Product language is Vietnamese. Code, comments and docs are English.
 
@@ -15,7 +23,7 @@ documentation of the code repositories.
 |---|---|
 | [`Quizzivy/sdk`](https://github.com/Quizzivy/sdk) | the API contract (`api/openapi.yaml`) and `@quizzivy/sdk` built from it. **A contract change starts there.** |
 | [`Quizzivy/api`](https://github.com/Quizzivy/api) | the Go server, the migrations, the seed, the worker images; setup and operations in `docs/setup/` |
-| [`Quizzivy/web`](https://github.com/Quizzivy/web) | the React app and the design deck (`docs/design/`) |
+| [`Quizzivy/web`](https://github.com/Quizzivy/web) | the React app, the landing site and the design deck (`docs/design/`) |
 | `Quizzivy/docs` (this one) | spec, plan, standing rules, the wiki, the project sync |
 | [`Quizzivy/infra`](https://github.com/Quizzivy/infra) | the VPS: Compose, Caddy, deploy scripts |
 
@@ -30,7 +38,7 @@ that now holds it; the wiki links each one there.
 | | |
 |---|---|
 | [`docs/quizzivy-spec-v0.3.md`](docs/quizzivy-spec-v0.3.md) | Product and engineering spec. Source of truth. |
-| [`docs/plan/`](docs/plan/) | Implementation plan derived from it. Start at [`00-overview.md`](docs/plan/00-overview.md). |
+| [`docs/plan/`](docs/plan/) | Implementation plan derived from it. Start at [`00-overview.md`](docs/plan/00-overview.md); what comes after v1.0 is [`82-after-v1.md`](docs/plan/82-after-v1.md). |
 | [`api/openapi.yaml`](https://github.com/Quizzivy/sdk/blob/develop/api/openapi.yaml) | The API contract, in `Quizzivy/sdk`. Spec §15 documents it. |
 | [`AGENTS.md`](AGENTS.md) | Standing rules for every repository. Read before touching anything. |
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | Branch model and PR expectations. |

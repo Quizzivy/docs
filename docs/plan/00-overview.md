@@ -7,16 +7,20 @@ local development. Phase task lists are in `10-` … `15-`; the schema is in
 
 Spec sections are referenced by number and never restated.
 
-**Current programme: Phase R, the redesign** — [overview](70-redesign-overview.md),
-releases R1–R11 in `71-r1.md` … `81-r11.md`, design gaps in
-[`docs/design/gaps.md`](../design/gaps.md).
-What comes after v1.0 is in [82-after-v1.md](82-after-v1.md).
+**What comes next is [82-after-v1.md](82-after-v1.md)**: the pilot, the owner's view, and
+running the service. Every task in it is an issue on the board.
 
-Previous milestone: [Word exam import](17-word-import.md), with a separate
-[teacher UX plan](18-word-import-ux.md) and the supplied
-[production target specification](../quizzivy-word-import-spec.md). These are
-planning documents; implementation progress and remaining contract decisions are
-tracked in the milestone plan.
+**What is done**, and kept as the record of what was built and why:
+
+- Phases 0 to 4, `10-` … `14-`, test-taking from end to end; phase 5, hardening, was shared out
+  among later releases ([15-phase-5.md](15-phase-5.md)).
+- [The Word exam import](17-word-import.md), with its [teacher UX plan](18-word-import-ux.md) and
+  the supplied [target specification](../quizzivy-word-import-spec.md).
+- Phase R, the redesign, complete with v1.0.0: [overview](70-redesign-overview.md), releases R1 to
+  R11 in `71-r1.md` … `81-r11.md`, design gaps in [`docs/design/gaps.md`](../design/gaps.md).
+
+Four registers stay current: [risks](30-risks.md), [open items](40-open-items.md), the
+[non-functional requirements](50-nfr-registry.md) and [the data model](20-data-model.md).
 
 ---
 
@@ -285,6 +289,11 @@ Two further disagreements were accepted and are implemented as described:
 ---
 
 ## 6. Repository layout
+
+> **As it was planned.** The project began as one repository laid out as below. Since the end of
+> October 2026 it is four public ones (D-082), and the server's packages became the modules of
+> [60-backend-architecture.md](60-backend-architecture.md). The current map is `AGENTS.md`,
+> "Repository map"; the web's is spec §3.
 
 Monorepo. §3's frontend structure is preserved verbatim under `web/`.
 
