@@ -119,6 +119,20 @@ decided while building is on each issue. The ones that differ from what the stud
 - A reload still forgets the place in a recording (spec §11.3), which costs a play. With a file of 40
   minutes that is dear; whether to keep the place is the owner's to say, on Quizzivy/api#187.
 
+**As built, second part (2026-12-25).** T-V11.2, on the plan's default: a teacher may accept late
+answers, one attempt at a time, with an audit entry. The contract is Quizzivy/sdk#72 and the migration
+`00210` ([20-data-model.md](20-data-model.md) §76); spec §9 and §15 say how it behaves, and the reasons
+are on Quizzivy/web#268. What was found while building:
+
+- Answers were lost in three places and not one: the server refused the save, the page then cleared its
+  draft, and a later visit deleted a draft whose recorded deadline had passed without asking the server,
+  even when the teacher had given more time meanwhile. All three are closed.
+- With the network gone at 00:00 the page went on taking answers. It no longer does.
+- "Typed before the deadline" is the student's device's word. The teacher reads it as that, apart from
+  what the server recorded, and an answer the device itself says was typed later is not kept.
+- The teachers get one notice for each attempt, in the app only: without it nobody would open a paper
+  that marked itself.
+
 ### v1.2 — the owner and the parents
 
 | Task | What | Priority | Size | Next step |

@@ -11,6 +11,7 @@ v1.1, for the pilot with one class (`docs/plan/82-after-v1.md`), as its tasks la
 - T-V11.5 (Quizzivy/api#192) §8 §9 §13.3 §15 The notices that come with time are written for everyone, not only for the person who opens the app. A test that opens is emailed. Eleven switches instead of eight, and a notice opens the thing it is about. `join_codes.rotated` leaves the contract.
 - T-V11.14 (Quizzivy/api#193) §8 §9 §13.3 §15 A student is told when a test's dates move, when it is reopened or deleted, when they missed it, when they get more time, a reset or a voided attempt, when a mark changes, when a class gets a course and when a teacher adds them to a class or removes them. At most three notification emails a day reach a student; the rest come in one the next morning.
 - T-V11.8 (Quizzivy/api#187) §8 §11.1 §11.2 §11.3 §11.6 A recording may be 95 MB and 45 minutes. Its link lasts as long as it plays, a link renewed in the middle of a play neither stops it nor spends another, and the assignment wizard says when a test's recordings outlast its time limit.
+- T-V11.2 (Quizzivy/web#268) §8 §9 §13.3 §15 An answer typed offline that reaches the server after the paper's time ran out is kept beside the marks instead of being dropped. The student is told which questions it concerns, and a teacher who may grade reads the answer with its times and may let it count, which is audited.
 
 **Changes since v0.129**
 
@@ -2613,7 +2614,7 @@ flat results/reviews keep their existing payload and require no group reader.
 | `/teacher/assignments` | Assignments list | Test, targets, window, status, `submitted/total`, flagged count. A flexible assignment carries a "Linh hoạt" chip (F1). The test of a course's lesson (§7.5) names its course and lesson; in its Settings tab "Đề và thời gian" and "Thời gian mở" are locked with the reason, because the course manages them. |
 | `/teacher/assignments/new`, `/teacher/assignments/:id/edit` | Assignment wizard | Test, students, schedule, rules: the mode, duration, attempts, shuffle, review options, integrity policy (§10.3) and the note to students. Starts from the teacher's assignment defaults. The Schedule step asks the mode (F1, "Kiểu làm bài": "Nghiêm ngặt", the default, or "Linh hoạt"). Under flexible it does not ask the time limit, and the Rules step draws "Rời khỏi bài" as one sentence on what is recorded and who is told, with no limit and no "Khi vượt giới hạn"; fullscreen, copy and paste and the seconds an absence needs stay, and the draft keeps and sends the time limit and the leaving rule it holds, unapplied. Since R9 the Schedule step ends with the Gradebook group (DG-93): "Tính là", Bài kiểm tra (the default) or Bài tập, and "Trọng số", 0 to 100 in steps of 5 (default 10), whose hint says that 0 keeps it out of the final grade; the aside's last row is Sổ điểm, "Bài kiểm tra · 10%". When the recordings of the test, each counted once, run longer in total than a strict time limit, a warning says both lengths under the limit, and in the aside on the other steps; it stops nothing (T-V11.8). |
 | `/teacher/assignments/:id` | Assignment detail | Stats and the Students, Questions and Settings tabs. The roster is per student: not started / in progress (live remaining, live focus-loss) / submitted / graded; it polls every 15s while the assignment is `open` and the user is active. Extend, per-student overrides, reset, void, duplicate, reopen and close early, each with confirm. The v0.9.x `…/attempts` address opens the Students tab. A flexible assignment (F1) carries the "Linh hoạt" chip beside its title; its Settings tab shows the mode in "Đề và thời gian", locked with that group while the assignment is open and, once any attempt exists, whatever its status. Under flexible, close early says that students mid-test carry on until the planned close, and a student's extension that their deadline moves at once and can pass the close. The Settings tab's Gradebook card (R9) opens the same group in a dialog, saved while the assignment is open or has attempts, since no student's test changes and no student sees a weight. The Window dialog says how many students who have not handed in will be told of the new dates (T-V11.14). The "Đề và thời gian" dialog warns, as the wizard does, when the recordings outlast the limit. |
-| `/teacher/attempts/:id` | Review & grading | Per question; auto-graded shown; a written answer is graded on the queue's card (below): the sample answer, the score, the comment. Audio questions show plays used vs allowed. **Integrity tab** (§10.4). "Finish grading" → `graded`. |
+| `/teacher/attempts/:id` | Review & grading | Per question; auto-graded shown; a written answer is graded on the queue's card (below): the sample answer, the score, the comment. Audio questions show plays used vs allowed. **Integrity tab** (§10.4). "Finish grading" → `graded`. **Answers that arrived late** (T-V11.2) stand in a card above the paper, with what the server recorded (the last sign of the paper before its time ran out, the deadline, when they arrived, whether the correct answers were out by then) apart from what the student's device says and nothing checks (when they were typed), and under each question beside the answer that counts. Whoever may grade accepts them together, after a dialog that names the questions; the card then says who accepted them and when, and the answer each replaced can still be read. |
 | `/teacher/grading` | Grading queue | Unmarked manual answers across the caller's assignments, by student or by question (below). `teaching.grading`. |
 | `/teacher/gradebook` | Gradebook | One class's weighted grades for a term, with the term menu and Export (R9, below). `teaching.grading`. |
 | `/teacher/reports` | Reports | Four KPIs, the weekly average, skills and the students to check in with, over one class or all of them and a range (R9, below). `people.students.read`. |
@@ -2991,11 +2992,31 @@ is one screen ("A cloze" below).
   behind is sent under the session that wrote it before the student is given a
   new session by "Tiếp tục làm bài" on Home or the intro. The server saves it
   if that session is still the attempt's. If it is refused with one of the
-  attempt's own codes (`SESSION_SUPERSEDED`, `DEADLINE_PASSED`,
-  `ATTEMPT_CLOSED`) or as a body that can never be accepted
-  (`VALIDATION_FAILED`), it is dropped: a superseded session must not overwrite
-  a newer session's answers. On any other failure the draft is kept and the
-  attempt is not resumed. Explicit sign-out clears the local cache, the sessions the tab holds included.
+  attempt's own codes for a paper whose time is up (`DEADLINE_PASSED`,
+  `ATTEMPT_CLOSED`), its answers are handed over as late (below). If it is
+  refused as superseded (`SESSION_SUPERSEDED`) or as a body that can never be
+  accepted (`VALIDATION_FAILED`), it is dropped: a superseded session must not
+  overwrite a newer session's answers. On any other failure the draft is kept
+  and the attempt is not resumed. Explicit sign-out clears the local cache, the sessions the tab holds included.
+- **Answers that miss the deadline** (T-V11.2). Nothing is typed into a paper
+  whose time is up on the tab's own reckoning of the server's clock, online or
+  not. Answers the server does not have by then stay on the device and go to it
+  as late (`sendLateAnswers`, §15): before the paper is handed in at its
+  deadline, at once when the server ended the paper earlier than the tab
+  expected, when the paper is opened again, on "Tiếp tục làm bài", and
+  whenever the student's app opens or the device is back online. Each carries
+  the time this device says it was typed.
+  - *The student reads* how many answers are still on the device, and not to
+    sign out before they are sent; then, by question number, which answers came
+    after the time ran out, do not count and can be read by the teacher, and
+    which were not kept at all. The first is a line under the header, the
+    second also on the submitted screen and the result page. Answers another
+    page of the app sent are told in a notice with a way to the paper.
+  - *The server decides.* If the deadline moved later meanwhile
+    (`DEADLINE_NOT_REACHED`), the paper opens again and the answers are saved
+    the ordinary way. A paper handed in before its deadline, or voided, takes
+    none; a paper that went on in another tab or on another device takes none
+    from the old one.
 - **Held session.** A tab names the session it holds each time it reads an
   attempt. An in-progress paper taken over elsewhere is answered as
   `superseded`: it stays read-only after a reload or refetch, reads no local
@@ -3515,7 +3536,7 @@ A link is used by one `UPDATE … SET used_at` that names the hash and finds it 
 
 **Avatar sweeps** (R5, `00140_create_avatar_sweeps.sql`, D-050). `avatar_sweeps(user_id, swept_at)` records the anonymised accounts whose profile photo objects the daily housekeeping removed, once the prefix is empty; the app role may read and add rows and has no `UPDATE` or `DELETE`.
 
-**Retention** (R5, D16, `docs/plan/20-data-model.md` §55). The centre's three choices (§5.6) are applied every night by `cmd/maintenance retention-sweep`, run under its own role (§13.5) by a timer on the server at 03:00 in Ho Chi Minh City. It removes something only while the server's `RETENTION_SWEEP_ENABLED` is `true` and is a dry run otherwise, and a run that fails sends the operator an email. With `keep_answers_months` set, an attempt that has ended and whose assignment closed for that student before the cutoff has each answer's `payload` replaced by `{"removed": true}`: its scores, comments and grader stay, an attempt in progress is never touched, and the read paths show the answer as removed (`answerRemoved`, §15). Focus-loss events go once both their receipt and the student's close are older than `keep_focus_events_months`. With `anonymise_disabled_after_months` set, an account disabled before the cutoff is anonymised whatever its role, unless it owns a class or content or has an attempt in progress. Every comparison is a strict `<` on a UTC cutoff, every batch writes an audit entry with no actor, and under the defaults (answers kept for ever, focus-loss events 13 months, accounts never anonymised) it removes only focus-loss events. `getRetentionImpact` counts what tonight's run would do with the sweep's own queries (`shared/retention`). The same run deletes consultation requests 12 months after they were made, which is what the notice promises and not one of the three choices (below).
+**Retention** (R5, D16, `docs/plan/20-data-model.md` §55). The centre's three choices (§5.6) are applied every night by `cmd/maintenance retention-sweep`, run under its own role (§13.5) by a timer on the server at 03:00 in Ho Chi Minh City. It removes something only while the server's `RETENTION_SWEEP_ENABLED` is `true` and is a dry run otherwise, and a run that fails sends the operator an email. With `keep_answers_months` set, an attempt that has ended and whose assignment closed for that student before the cutoff has each answer's `payload` replaced by `{"removed": true}`: its scores, comments and grader stay, its late answers (T-V11.2) are removed the same way, an attempt in progress is never touched, and the read paths show the answer as removed (`answerRemoved`, §15). Focus-loss events go once both their receipt and the student's close are older than `keep_focus_events_months`. With `anonymise_disabled_after_months` set, an account disabled before the cutoff is anonymised whatever its role, unless it owns a class or content or has an attempt in progress. Every comparison is a strict `<` on a UTC cutoff, every batch writes an audit entry with no actor, and under the defaults (answers kept for ever, focus-loss events 13 months, accounts never anonymised) it removes only focus-loss events. `getRetentionImpact` counts what tonight's run would do with the sweep's own queries (`shared/retention`). The same run deletes consultation requests 12 months after they were made, which is what the notice promises and not one of the three choices (below).
 
 **Consultation requests** (R11, D18, D-71; `00156`, `00157`, `docs/plan/20-data-model.md` §61). `leads(id, full_name, phone_digits, interests, course_for, call_time, locale, privacy_notice_version, consented_at, status, note, handled_by, handled_at, created_at, updated_at)` holds what the landing site's form sent: personal data of a person with no account, given with consent for one purpose, a call back. It has no column for an IP address or a device, and a test pins the column list, so adding one takes a decision. The phone number is kept as its 9 to 15 digits, so one number written two ways is one value. The request and one email per recipient are written in one transaction, under an advisory lock on the number that also counts its requests of the last 24 hours. `organization_settings.lead_recipients` holds at most five addresses. The sweep deletes a request 12 months after `created_at`, with one audit row per batch and nothing of the person in it, and an Admin deletes one sooner on request.
 
@@ -4181,6 +4202,9 @@ GET    /teacher/attempts/:id | GET /teacher/attempts/:id/events
                                           the review carries activeSeconds, null before F1
 POST   /teacher/attempts/:id/grade      {items:[{questionId,points,comment}]}; 409 ANSWER_REMOVED {questionIds} for an
                                           answer the retention sweep removed (§13.3), nothing saved
+POST   /teacher/attempts/:id/accept-late-answers
+                                        {questionIds} → AttemptScore; `teaching.grading`; audited; 409 ATTEMPT_VOIDED |
+                                          ANSWER_REMOVED (T-V11.2, below)
 POST   /teacher/attempts/:id/finish-grading
 GET    /teacher/grading/queue?mode=student|question&assignmentId=&studentId=
                                           → {groups,items,answersRemaining,studentsWaiting}; default student
@@ -4677,6 +4701,8 @@ GET    /app/attempts/:id                → Attempt + questions + serverTime + a
                                        200 with superseded:true, that held session id,
                                        and an empty beacon token, without a write
 PATCH  /app/attempts/:id/answers        {sessionId,answers:[...],events:[...],activeMs?} → {savedAt, serverTime, deadlineAt}
+POST   /app/attempts/:id/late-answers   {sessionId, answers: {questionId: {answer, typedAt?}}} → {receivedAt, late, typedAfter};
+                                          answers that missed the deadline (T-V11.2, below)
 POST   /app/attempts/:id/events         standalone flush (sendBeacon path); takes activeMs? as a save does (F1)
 POST   /app/attempts/:id/audio-play     {questionId,sessionId?} → {plays, maxPlays}; 409 SESSION_SUPERSEDED | ATTEMPT_CLOSED | DEADLINE_PASSED
 POST   /app/attempts/:id/group-audio-play {recordingId, playId, sessionId} → the count of a recording a group shares
@@ -4756,13 +4782,18 @@ a body string, a body member name, a query parameter or a path segment (v0.83).
 
 **Notifications and email in R7.** Five kinds join the fourteen: `content.shared` (to each new recipient of a share sent with "Send a notification": the sharer, the kind, the name, the access and the message) and `test.published_by_collaborator` (to a test's owner when a Can-edit recipient publishes), neither with a switch; `message.received` (a staff member's, per direct thread, a colleague thread's too since F2, with `colleagueId` in its target and no class) and `message.from_teacher` (a student's, per thread or channel, with the class's name for an announcement), both under the `message.received` switch; and `summary.weekly`, the teacher's Monday summary of the week before, under its own switch, off in the app by default. A message item is one per reader per thread: while the thread stays unread each new message adds to its count, changes its excerpt and gives it a new id and `createdAt`, so a client must not key it by id across polls; it is marked read when the reader's pointer leaves nothing unread. Each switch's `email` sends that event's email, and a student's one switch covers both channels (DG-82). The emails are the flagged attempt (under flexible, one more for each quarter of an hour that writes a repeat, F1), the announced extension, the immediate result, the share, the change of teacher (to both teachers), the 15-minute submissions digest, the new message (ten minutes after it, only while the thread is unread, at most once per thread per 30 minutes), the due-soon reminders a day and an hour before the student's close, the teacher's closing warning, the after-close result for a graded paper, the weekly summary, and the AI assistant's three, which have no switch. An email names the sender and the class and links to the page on its recipient's host; it never carries a message body, a code, a password or a score, and it ends with a link to the recipient's notification settings. Times are in the centre's zone (`APP_TIMEZONE`). `NOTIFY_EMAIL_EVENTS` turns any event's email off for everyone. An address on the suppression list gets nothing (`receiveEmailEvents`).
 
+**Late answers** (T-V11.2, `docs/plan/20-data-model.md` §76). `sendLateAnswers` takes the answers a tab could not save before its paper's time ran out, from the session that holds the attempt, and keeps them in a table of their own that no mark, count or queue reads. A paper still open past its deadline is closed first, as the timer would have. `409` says why nothing was kept: `DEADLINE_NOT_REACHED {deadlineAt}` when the time was extended meanwhile, `ATTEMPT_CLOSED` for a paper handed in before its deadline, `SESSION_SUPERSEDED` for one that went on elsewhere, `ATTEMPT_VOIDED`. The first answer to a question that arrives stands, so sending again changes nothing. An answer that is blank or equal to the one that counts is not kept, and one the device itself says was typed after the deadline is not kept and is named in `typedAfter`; `late` names the questions with a late answer that does not count.
+
+The teacher's review carries `lateAnswers` by question: the answer, `receivedAt`, `lastHeardAt` (the last time the server heard from the paper before its deadline) and `keyReleased` (whether the student could read the correct answers when it arrived), which are the server's own, and `typedAt`, which is the device's word. `acceptLateAnswers` puts the late answers of the questions it names in the place of the ones that count and marks them as at hand-in; a mark given by hand to an answer that is replaced goes with it, a graded paper that now holds an answer waiting for a mark goes back to being graded, and what was replaced stays in `replaced`. The audit entry `attempt.late_answers_accepted` holds the questions and the score before and after, never the student's words. The student's result carries `lateAnswer` on a question, with `accepted`. The teachers of the paper get one `attempt.late_answers` per attempt, in the app only. The data export (T-R5.15) holds `late_answers.csv` beside `answers.csv`.
+
 **Notifications in v1.1** (T-V11.4, T-V11.5, T-V11.14). Where the paragraphs above differ, this one holds.
 
 *The switches* are eleven, and each governs the kind of its name and the kinds beside it:
 
 | Switch | For | Also governs |
 |---|---|---|
-| `attempt.submitted`, `attempt.flagged`, `assignment.closing`, `summary.weekly` | a teacher | |
+| `attempt.submitted` | a teacher | `attempt.late_answers` (T-V11.2) |
+| `attempt.flagged`, `assignment.closing`, `summary.weekly` | a teacher | |
 | `content.shared` | a teacher | `content.transferred`, `test.published_by_collaborator`, `class.teacher_changed`, `session.changed_by_colleague` |
 | `assignment.opened` | a student | `assignment.extended`, `assignment.rescheduled`, `assignment.reopened`, `assignment.deleted`, `attempt.extended`, `course.assigned` |
 | `assignment.due_soon` | a student | `assignment.missed` |
@@ -4771,7 +4802,7 @@ a body string, a body member name, a query parameter or a path segment (v0.83).
 | `practice.reminder` | a student | |
 | `message.received` | both | `message.from_teacher` |
 
-`attempt.reset`, `attempt.voided`, `class.joined`, `class.enrolled`, `class.removed` and the three AI kinds have no switch. `session.changed` stops a student's email alone: the bell always has it. `practice.reminder` and `course.assigned` have no email. `join_codes.rotated` is gone from the contract, since nothing wrote it.
+`attempt.reset`, `attempt.voided`, `class.joined`, `class.enrolled`, `class.removed` and the three AI kinds have no switch. `session.changed` stops a student's email alone: the bell always has it. `practice.reminder`, `course.assigned` and `attempt.late_answers` have no email. `join_codes.rotated` is gone from the contract, since nothing wrote it.
 
 *Due-time items* are written for every account by the scheduler that sends the email, at the moment they fall due; reading the bell still writes what is missing. `assignment.opened` is emailed. A due-soon moment that is the moment the test opens is dropped. A reminder that waited for the daily email limit is checked again when it is sent, says the time that is left then, and is not sent for a test that closed meanwhile.
 
