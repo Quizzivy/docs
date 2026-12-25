@@ -3005,7 +3005,8 @@ is one screen ("A cloze" below).
   as late (`sendLateAnswers`, §15): before the paper is handed in at its
   deadline, at once when the server ended the paper earlier than the tab
   expected, when the paper is opened again, on "Tiếp tục làm bài", and
-  whenever the student's app opens or the device is back online. While the
+  whenever the student's app opens or the device is back online, and when the
+  time runs out while the student is on another page of the app. While the
   server cannot be asked, the paper and the student's app both try again,
   waiting longer each time up to a limit. Each answer carries the time this
   device says it was typed.
