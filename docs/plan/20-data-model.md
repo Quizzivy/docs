@@ -1668,6 +1668,11 @@ the file it adds.
 | `00203_index_content_shares_word_list.sql` | `content_shares_word_list_grantee_key`, concurrently | T-R10.10, §62 |
 | `00204_add_content_shares_course.sql` | `content_shares.course_id`, and the three CHECKs replaced to take the kind `course` | T-R10.10, §62 |
 | `00205_index_content_shares_course.sql` | `content_shares_course_grantee_key`, concurrently | T-R10.10, §62 |
+| `00206_widen_notification_switches.sql` | `notification_preferences_event_check` admits `assignment.opened`, `session.changed` and `content.shared`; a saved `assignment.due_soon` is copied to `assignment.opened`; Down deletes the rows of the three; `lock_timeout` 5 s | T-V11.5, §64, §75 |
+| `00207_allow_long_listening_files.sql` | Audio of `media_assets` up to 45 minutes and 95 MiB, `NOT VALID` then validated; Down refuses while a longer or larger recording exists | T-V11.8, §73 |
+| `00208_create_class_session_notices.sql` | `class_session_notices`, `CASCADE` from the class, with its index and `updated_at` trigger | T-V11.4, §75 |
+| `00209_hold_email_for_the_digest.sql` | `email_outbox_held_by_check` admits `digest`; Down frees the held rows | T-V11.14, §75 |
+| `00210_create_attempt_late_answers.sql` | `attempt_late_answers`, `CASCADE` from the attempt, with its two indexes; no `DELETE` for the app role; Down drops it | T-V11.2, §76 |
 
 Notes on migration mechanics (§13.7):
 
@@ -5203,7 +5208,7 @@ lesson (T-R10.3) and nothing else.
 
 | Kind | Types | Size | Duration |
 |---|---|---|---|
-| `audio` | `audio/mpeg`, `audio/mp4`, `audio/aac` | 50 MiB | required, 5 minutes |
+| `audio` | `audio/mpeg`, `audio/mp4`, `audio/aac` | 95 MiB since `00207` (T-V11.8), 50 MiB before | required, 45 minutes since `00207`, 5 minutes before |
 | `image` | `image/png`, `image/jpeg`, `image/webp` | 10 MiB | none |
 | `video` | `video/mp4` | 95 MiB (99,614,720 bytes) | required, 30 minutes |
 
@@ -5289,3 +5294,71 @@ CREATE TABLE app.lesson_progress (               -- 00194
   (owner_id)` on `courses` and `word_lists` since `00200` (T-R10.8a), for the owner check of
   anonymisation, and nothing else of either.
 - **The Downs** drop the tables and the column, and refuse nothing.
+
+## 75. Notices of v1.1 (T-V11.4, T-V11.5, T-V11.14)
+
+`00206`, `00208` and `00209`. What each kind says and when is in spec §15; this is what the database holds for it.
+
+- **Three more switches** (`00206`). `assignment.opened` takes over from `assignment.due_soon` the notices
+  of a test that opened, moved or got more time, so a saved `assignment.due_soon` is copied to it: somebody
+  who turned that off had asked not to be told of either. A missing row is still the default.
+- **`class_session_notices`** (`00208`) is what a class was told about its sessions:
+
+```sql
+CREATE TABLE app.class_session_notices (
+  id         uuid PRIMARY KEY DEFAULT uuidv7(),
+  class_id   uuid NOT NULL REFERENCES app.classes(id) ON DELETE CASCADE,
+  opened_at  timestamptz NOT NULL,
+  entries    jsonb NOT NULL CHECK (jsonb_typeof(entries) = 'array'),
+  authors    uuid[] NOT NULL CHECK (cardinality(authors) > 0),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+```
+
+  The first change told opens a row and those of the next ten minutes join it, each in the transaction of
+  the change and under the class row's lock, so a class never has two open. The email is queued when the row
+  opens and reads it when it is sent; the class's next notice deletes the old ones. `authors` has no foreign
+  key, as an array cannot, and its reader joins `users` for the names.
+- **`email_outbox.held_by = 'digest'`** (`00209`) marks a student's notification email past the third of one
+  of their own days. Such a row is never sent on its own: the next morning's email lists it and closes it.
+  The caps' `day` and `month` keep their meaning (§49).
+- **The Downs** delete the rows of the three switches, drop the table and free the held rows, and refuse
+  nothing.
+
+## 76. Answers that arrived late (T-V11.2)
+
+`00210`. When an answer is late and what becomes of it is in spec §9 and §15; this is what the database
+holds.
+
+```sql
+CREATE TABLE app.attempt_late_answers (
+  attempt_id       uuid NOT NULL REFERENCES app.attempts(id) ON DELETE CASCADE,
+  question_id      uuid NOT NULL REFERENCES app.test_version_questions(id) ON DELETE RESTRICT,
+  payload          jsonb NOT NULL CHECK (jsonb_typeof(payload) = 'object'),
+  typed_at         timestamptz,
+  received_at      timestamptz NOT NULL,
+  last_heard_at    timestamptz NOT NULL,
+  result_released  boolean NOT NULL,
+  accepted_at      timestamptz,
+  accepted_by      uuid REFERENCES app.users(id) ON DELETE SET NULL,
+  replaced_payload jsonb CHECK (jsonb_typeof(replaced_payload) = 'object'),
+  PRIMARY KEY (attempt_id, question_id),
+  CONSTRAINT attempt_late_answers_accepted
+    CHECK (accepted_at IS NOT NULL OR (accepted_by IS NULL AND replaced_payload IS NULL))
+);
+```
+
+- **A table of its own, not a column of `attempt_answers`.** Every mark, count and queue reads
+  `attempt_answers`, and none of them reads this one, so a late answer cannot change a mark by a query that
+  forgot to leave it out. Accepting copies `payload` into `attempt_answers` and keeps what stood there in
+  `replaced_payload`, which is null when the question had been left blank.
+- **Whose clock.** `received_at`, `last_heard_at` and `result_released` are the server's own. `typed_at` is the
+  device's word: nothing checks it, and no query decides anything by it except to leave out an answer that
+  the device itself says was typed after the deadline.
+- **The first arrival stands.** The insert does nothing on a conflict, so a tab that sends again, or a second
+  tab with an older draft, changes no row.
+- **Privileges.** `quizzivy_app` has no `DELETE`: a row goes only with its attempt. `quizzivy_maintenance`
+  reads `attempt_id, question_id, payload` and updates `payload` and `replaced_payload`, for the retention
+  sweep, which writes the marker of D-61 into the first and empties the second.
+- **The Down** drops the table and what it holds.
