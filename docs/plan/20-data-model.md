@@ -5339,7 +5339,7 @@ CREATE TABLE app.attempt_late_answers (
   typed_at         timestamptz,
   received_at      timestamptz NOT NULL,
   last_heard_at    timestamptz NOT NULL,
-  key_released     boolean NOT NULL,
+  result_released  boolean NOT NULL,
   accepted_at      timestamptz,
   accepted_by      uuid REFERENCES app.users(id) ON DELETE SET NULL,
   replaced_payload jsonb CHECK (jsonb_typeof(replaced_payload) = 'object'),
@@ -5353,7 +5353,7 @@ CREATE TABLE app.attempt_late_answers (
   `attempt_answers`, and none of them reads this one, so a late answer cannot change a mark by a query that
   forgot to leave it out. Accepting copies `payload` into `attempt_answers` and keeps what stood there in
   `replaced_payload`, which is null when the question had been left blank.
-- **Whose clock.** `received_at`, `last_heard_at` and `key_released` are the server's own. `typed_at` is the
+- **Whose clock.** `received_at`, `last_heard_at` and `result_released` are the server's own. `typed_at` is the
   device's word: nothing checks it, and no query decides anything by it except to leave out an answer that
   the device itself says was typed after the deadline.
 - **The first arrival stands.** The insert does nothing on a conflict, so a tab that sends again, or a second

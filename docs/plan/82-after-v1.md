@@ -130,6 +130,14 @@ are on Quizzivy/web#268. What was found while building:
 - With the network gone at 00:00 the page went on taking answers. It no longer does.
 - "Typed before the deadline" is the student's device's word. The teacher reads it as that, apart from
   what the server recorded, and an answer the device itself says was typed later is not kept.
+- An independent review of the first build found what the tests had not: a device whose clock runs ahead
+  was refused over and over because the refusal did not carry the server's time; a tab could remove the
+  draft another tab of the same session was still to send; answers left on a tab that was taken over went
+  without a word; a late answer that came second was called kept; and integrity events of a tab offline
+  through the deadline were dropped. All are closed, each with a test.
+- Two things it found stay open, each with its own issue: a mark given on a page loaded before a late answer was
+  accepted lands on the new answer (Quizzivy/api#209), and signing out on a shared computer clears the
+  unsent answers of every student who used it (Quizzivy/web#313).
 - The teachers get one notice for each attempt, in the app only: without it nobody would open a paper
   that marked itself.
 
