@@ -3005,28 +3005,36 @@ is one screen ("A cloze" below).
   as late (`sendLateAnswers`, §15): before the paper is handed in at its
   deadline, at once when the server ended the paper earlier than the tab
   expected, when the paper is opened again, on "Tiếp tục làm bài", and
-  whenever the student's app opens or the device is back online. Each carries
-  the time this device says it was typed.
+  whenever the student's app opens or the device is back online. While the
+  server cannot be asked, the paper and the student's app both try again,
+  waiting longer each time up to a limit. Each answer carries the time this
+  device says it was typed.
   - *The student reads* how many answers are still on the device, and not to
     sign out before they are sent; then, by question number, which answers came
     after the time ran out, do not count and can be read by the teacher, and
     which were not kept at all. The first is a line under the header, the
-    second also on the submitted screen and the result page. Answers another
+    second also on the submitted screen; the result page names the late ones,
+    which the server keeps, and not the ones that were not kept. Answers another
     page of the app sent are told in a notice with a way to the paper. What is
-    to be told is kept until the paper could be read, so a failed load does not
-    lose it.
+    to be told is kept until the paper could be read, or the student goes back
+    to another page, so a failed load does not lose it.
   - *The server decides.* If the time is not up after all
     (`DEADLINE_NOT_REACHED`), because the deadline moved later meanwhile or the
     device's clock was set forward, the paper opens again on the server's
     clock, which the refusal carries, and the answers are saved the ordinary
-    way. A paper handed in before its deadline, or voided, takes none, and only
-    the answers it was not handed in with are named as not kept.
+    way. A lock the tab set by its own clock, while the server could not be
+    asked, is lifted once that clock says there is time left. A paper handed in
+    before its deadline takes none, and only the answers it was not handed in
+    with are named as not kept. A voided one takes none either, and the notice
+    of the void says so: nothing on it counts.
   - *A paper that went on elsewhere.* Unsaved answers on the old tab or device
     are not sent on. Whether the student typed them again is not known there,
     so the page names them as answers that may not have been saved and asks the
     student to check; the old tab still shows them, read-only. A paper opened
     again under a newer session than the draft's says the same in a notice, by
-    question number, while the answers can still be checked.
+    question number, while the answers can still be checked. Once the paper has
+    ended there, the old tab is told that it is over, as for any paper handed in
+    before its deadline, with the answers that do not count.
   - *Two tabs, one session.* A tab removes a draft only if it is the one it
     wrote or took over itself. Two tabs that both type offline still write to
     one place, and the later write stays.
@@ -4795,9 +4803,9 @@ a body string, a body member name, a query parameter or a path segment (v0.83).
 
 **Notifications and email in R7.** Five kinds join the fourteen: `content.shared` (to each new recipient of a share sent with "Send a notification": the sharer, the kind, the name, the access and the message) and `test.published_by_collaborator` (to a test's owner when a Can-edit recipient publishes), neither with a switch; `message.received` (a staff member's, per direct thread, a colleague thread's too since F2, with `colleagueId` in its target and no class) and `message.from_teacher` (a student's, per thread or channel, with the class's name for an announcement), both under the `message.received` switch; and `summary.weekly`, the teacher's Monday summary of the week before, under its own switch, off in the app by default. A message item is one per reader per thread: while the thread stays unread each new message adds to its count, changes its excerpt and gives it a new id and `createdAt`, so a client must not key it by id across polls; it is marked read when the reader's pointer leaves nothing unread. Each switch's `email` sends that event's email, and a student's one switch covers both channels (DG-82). The emails are the flagged attempt (under flexible, one more for each quarter of an hour that writes a repeat, F1), the announced extension, the immediate result, the share, the change of teacher (to both teachers), the 15-minute submissions digest, the new message (ten minutes after it, only while the thread is unread, at most once per thread per 30 minutes), the due-soon reminders a day and an hour before the student's close, the teacher's closing warning, the after-close result for a graded paper, the weekly summary, and the AI assistant's three, which have no switch. An email names the sender and the class and links to the page on its recipient's host; it never carries a message body, a code, a password or a score, and it ends with a link to the recipient's notification settings. Times are in the centre's zone (`APP_TIMEZONE`). `NOTIFY_EMAIL_EVENTS` turns any event's email off for everyone. An address on the suppression list gets nothing (`receiveEmailEvents`).
 
-**Late answers** (T-V11.2, `docs/plan/20-data-model.md` §76). `sendLateAnswers` takes the answers a tab could not save before its paper's time ran out, from the session that holds the attempt, and keeps them in a table of their own that no mark, count or queue reads. A paper still open past its deadline is closed first, as the timer would have. `409` says why nothing was kept: `DEADLINE_NOT_REACHED {deadlineAt, serverTime}` when there is time left after all, because the deadline was extended meanwhile or the device's clock runs ahead; `ATTEMPT_CLOSED {questionIds}` for a paper handed in before its deadline, naming the questions whose answer in the request is not the one handed in; `SESSION_SUPERSEDED` for one that went on elsewhere; `ATTEMPT_VOIDED`. The first answer to a question that arrives stands, so sending again changes nothing. An answer that is blank or equal to the one that counts is not kept, because nothing is missing. The reply names every other question of the request in one of two lists: `late` when this very answer is kept for the teacher and does not count, `notKept` when it neither counts nor is kept, because the device itself says it was typed after the deadline, another late answer to the question arrived first, or it does not fit the paper.
+**Late answers** (T-V11.2, `docs/plan/20-data-model.md` §76). `sendLateAnswers` takes the answers a tab could not save before its paper's time ran out, from the session that holds the attempt, and keeps them in a table of their own that no mark, count or queue reads. A paper still open past its deadline is closed first, as the timer would have. `409` says why nothing was kept: `DEADLINE_NOT_REACHED {deadlineAt, serverTime}` when there is time left after all, because the deadline was extended meanwhile or the device's clock runs ahead; `ATTEMPT_CLOSED {questionIds}` for a paper handed in before its deadline, or that went on elsewhere and has ended there, naming the questions whose answer in the request is not the one that counts; `SESSION_SUPERSEDED` for one that went on elsewhere and is still open; `ATTEMPT_VOIDED`. The first answer to a question that arrives stands, so sending again changes nothing. An answer that is blank or equal to the one that counts is not kept, because nothing is missing. The reply names every other question of the request in one of two lists: `late` when this very answer is kept for the teacher and does not count, `notKept` when it neither counts nor is kept, because the device itself says it was typed after the deadline, another late answer to the question arrived first, or it does not fit the paper.
 
-The teacher's review carries `lateAnswers` by question: the answer, `receivedAt`, `lastHeardAt` (the last sign of the paper before its deadline that the server still holds: an answer saved, time reported, an integrity event, or the start) and `resultReleased` (whether the student could already read something of this paper's result when it arrived: the score of each question, the correct answers, the explanations, or a recording's transcript), which are the server's own, and `typedAt`, which is the device's word. `acceptLateAnswers` puts the late answers of the questions it names in the place of the ones that count and marks them as at hand-in; a mark given by hand to an answer that is replaced goes with it, a graded paper that now holds an answer waiting for a mark goes back to being graded, and what was replaced stays in `replaced`. The audit entry `attempt.late_answers_accepted` holds the questions and the score before and after, never the student's words. The student's result carries `lateAnswer` on a question, with `accepted`. The teachers of the paper get one `attempt.late_answers` per attempt, in the app only. The data export (T-R5.15) holds `late_answers.csv` beside `answers.csv`.
+The teacher's review carries `lateAnswers` by question: the answer, `receivedAt`, `lastHeardAt` (the last sign of the paper before its deadline that the server still holds: an answer saved, time reported, an integrity event, or the start) and `resultReleased` (whether the student could already read something of this paper's result when it arrived: the score of each question, the correct answers, the explanations, or a recording's transcript; a result that was out counts even if the assignment was opened again since), which are the server's own, and `typedAt`, which is the device's word. `acceptLateAnswers` puts the late answers of the questions it names in the place of the ones that count and marks them as at hand-in; a mark given by hand to an answer that is replaced goes with it, a graded paper that now holds an answer waiting for a mark goes back to being graded, and what was replaced stays in `replaced`. The audit entry `attempt.late_answers_accepted` holds the questions and the score before and after, never the student's words. The student's result carries `lateAnswer` on a question, with `accepted`. The teachers of the paper get one `attempt.late_answers` per attempt, in the app only. The data export (T-R5.15) holds `late_answers.csv` beside `answers.csv`.
 
 **Notifications in v1.1** (T-V11.4, T-V11.5, T-V11.14). Where the paragraphs above differ, this one holds.
 
