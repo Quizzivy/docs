@@ -1,11 +1,11 @@
 # Quizzivy — Frontend Portal & Data Model Specification
 
-**Version:** 1.1 · **Owner:** Thuong · **Audience:** AI coding agent + future contributors
+**Version:** 1.2 · **Owner:** Thuong · **Audience:** AI coding agent + future contributors
 **Scope:** the web app (the teacher's, the Admin's and the student's consoles), the landing site, the rules the Go server enforces for them, and the PostgreSQL data model. The API contract is `api/openapi.yaml`, published from `Quizzivy/sdk`; §15 says what its operations are for, and where the two differ the contract wins and §15 is corrected.
 
 **Changes since v1.1**
 
-Running the service (`docs/plan/82-after-v1.md`).
+v1.2.0, telling of what fails in silence (`docs/plan/82-after-v1.md`, *Running the service*).
 
 - T-OPS.3 (Quizzivy/infra#42) §8 §13.8 The Admin Overview says how many addresses email does not reach, names the newest with what its message was for, and opens that account.
 
