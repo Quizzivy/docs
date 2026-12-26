@@ -3,6 +3,10 @@
 **Version:** 1.2 · **Owner:** Thuong · **Audience:** AI coding agent + future contributors
 **Scope:** the web app (the teacher's, the Admin's and the student's consoles), the landing site, the rules the Go server enforces for them, and the PostgreSQL data model. The API contract is `api/openapi.yaml`, published from `Quizzivy/sdk`; §15 says what its operations are for, and where the two differ the contract wins and §15 is corrected.
 
+**Changes pending (after v1.2.1)**
+
+- Quizzivy/web#313 §5.2 §9 A sign-out removes only that student's unsent answers from the browser. Another student's stay until that student is back; past seven days they go when somebody else signs in or out there.
+
 **Changes since v1.1**
 
 v1.2.0, telling of what fails in silence (`docs/plan/82-after-v1.md`, *Running the service*).
@@ -1804,8 +1808,9 @@ A user may have both. Linking rule: a Google sign-in whose ID token carries `ema
       answered the sign-out, whatever it answered. A tab that holds that user
       goes to `/login` without `next`, says why, and removes what it wrote for
       that user in the browser; a tab that holds nobody or somebody else does
-      nothing. Text typed there and not saved goes with the page, as the drafts
-      on the computer do at any sign-out. A sign-out the server never answered (no connection) tells
+      nothing. Text typed there and not saved goes with the page, as that
+      user's drafts in the browser do at any sign-out. Another student's unsent
+      answers stay (§9). A sign-out the server never answered (no connection) tells
       nobody: the session is still alive, and a tab with a paper open may hold
       answers waiting to be sent. A tab reloaded, or restored by the browser,
       after the sign-out still offers `next`.
@@ -3004,7 +3009,16 @@ is one screen ("A cloze" below).
   accepted (`VALIDATION_FAILED`), it is dropped: a superseded session must not
   overwrite a newer session's answers. The student is told which answers a
   superseded draft held (below). On any other failure the draft is kept
-  and the attempt is not resumed. Explicit sign-out clears the local cache, the sessions the tab holds included.
+  and the attempt is not resumed.
+- **A computer that students share** (Quizzivy/web#313). A sign-out removes that
+  student's own unsent answers and unconfirmed plays from the browser, and the
+  sessions the tab holds. What another student left stays until that student is
+  back, and no one else's page reads it. It does not stay for ever: when somebody
+  else signs in or out in that browser, the answers whose last one was typed seven
+  days ago or more are removed, and so are the plays of a paper whose time is up.
+  A student's own answers are never too old for that student: they are sent when
+  the student is back. A draft from before v1.1, which does not say when it was
+  typed, counts from its deadline.
 - **Answers that miss the deadline** (T-V11.2). Nothing is typed into a paper
   whose time is up on the tab's own reckoning of the server's clock, online or
   not. Answers the server does not have by then stay on the device and go to it
