@@ -1,7 +1,17 @@
 # Quizzivy — Frontend Portal & Data Model Specification
 
-**Version:** 1.2 · **Owner:** Thuong · **Audience:** AI coding agent + future contributors
+**Version:** 1.3 · **Owner:** Thuong · **Audience:** AI coding agent + future contributors
 **Scope:** the web app (the teacher's, the Admin's and the student's consoles), the landing site, the rules the Go server enforces for them, and the PostgreSQL data model. The API contract is `api/openapi.yaml`, published from `Quizzivy/sdk`; §15 says what its operations are for, and where the two differ the contract wins and §15 is corrected.
+
+**Changes since v1.2**
+
+v1.2.2, marking beside late answers, and one name for a test.
+
+- Quizzivy/web#313 §5.2 §9 A sign-out removes only that student's unsent answers from the browser. Another student's stay until that student is back; past seven days they go when somebody else signs in or out there.
+- Quizzivy/api#209 §9 A mark counts only for the answer it was given to. When a late answer is accepted in its place first, the save is refused and the teacher's page reads the answer again, without the mark. The comment they typed stays, unless the late answer was given one already.
+- Quizzivy/sdk#70 §8 The activity log and the data export say "đề thi" for a test, as the rest of the app does.
+- Quizzivy/web#287 §8 A question's title in a list, an outline or a search result is plain text, without its Markdown marks.
+- Quizzivy/web#329 §8 In the grading queue a notice stays clear of the card's buttons. One of them asks for Save & next and used to lie on it.
 
 **Changes since v1.1**
 
@@ -1804,8 +1814,9 @@ A user may have both. Linking rule: a Google sign-in whose ID token carries `ema
       answered the sign-out, whatever it answered. A tab that holds that user
       goes to `/login` without `next`, says why, and removes what it wrote for
       that user in the browser; a tab that holds nobody or somebody else does
-      nothing. Text typed there and not saved goes with the page, as the drafts
-      on the computer do at any sign-out. A sign-out the server never answered (no connection) tells
+      nothing. Text typed there and not saved goes with the page, as that
+      user's drafts in the browser do at any sign-out. Another student's unsent
+      answers stay (§9). A sign-out the server never answered (no connection) tells
       nobody: the session is still alive, and a tab with a paper open may hold
       answers waiting to be sent. A tab reloaded, or restored by the browser,
       after the sign-out still offers `next`.
@@ -3004,7 +3015,16 @@ is one screen ("A cloze" below).
   accepted (`VALIDATION_FAILED`), it is dropped: a superseded session must not
   overwrite a newer session's answers. The student is told which answers a
   superseded draft held (below). On any other failure the draft is kept
-  and the attempt is not resumed. Explicit sign-out clears the local cache, the sessions the tab holds included.
+  and the attempt is not resumed.
+- **A computer that students share** (Quizzivy/web#313). A sign-out removes that
+  student's own unsent answers and unconfirmed plays from the browser, and the
+  sessions the tab holds. What another student left stays until that student is
+  back, and no one else's page reads it. It does not stay for ever: when somebody
+  else signs in or out in that browser, the answers whose last one was typed seven
+  days ago or more are removed, and so are the plays of a paper whose time is up.
+  A student's own answers are never too old for that student: they are sent when
+  the student is back. A draft from before v1.1, which does not say when it was
+  typed, counts from its deadline.
 - **Answers that miss the deadline** (T-V11.2). Nothing is typed into a paper
   whose time is up on the tab's own reckoning of the server's clock, online or
   not. Answers the server does not have by then stay on the device and go to it
@@ -4228,8 +4248,9 @@ POST   /teacher/attempts/:id/reset      {reason}
 POST   /teacher/attempts/:id/void       {reason}
 GET    /teacher/attempts/:id | GET /teacher/attempts/:id/events
                                           the review carries activeSeconds, null before F1
-POST   /teacher/attempts/:id/grade      {items:[{questionId,points,comment}]}; 409 ANSWER_REMOVED {questionIds} for an
-                                          answer the retention sweep removed (§13.3), nothing saved
+POST   /teacher/attempts/:id/grade      {items:[{questionId,answerVersion?,points,comment}]}; 409 ANSWER_REMOVED
+                                          {questionIds} for an answer the retention sweep removed (§13.3), or
+                                          STALE_WRITE {questionIds} for one a late answer has replaced; nothing saved
 POST   /teacher/attempts/:id/accept-late-answers
                                         {questionIds} → AttemptScore; `teaching.grading`; audited; 409 ATTEMPT_VOIDED |
                                           ANSWER_REMOVED (T-V11.2, below)
@@ -4812,7 +4833,7 @@ a body string, a body member name, a query parameter or a path segment (v0.83).
 
 **Late answers** (T-V11.2, `docs/plan/20-data-model.md` §76). `sendLateAnswers` takes the answers a tab could not save before its paper's time ran out, from the session that holds the attempt, and keeps them in a table of their own that no mark, count or queue reads. A paper still open past its deadline is closed first, as the timer would have. `409` says why nothing was kept: `DEADLINE_NOT_REACHED {deadlineAt, serverTime}` when there is time left after all, because the deadline was extended meanwhile or the device's clock runs ahead; `ATTEMPT_CLOSED {questionIds}` for a paper handed in before its deadline, or that went on elsewhere and has ended there, naming the questions whose answer in the request is not the one that counts; `SESSION_SUPERSEDED` for one that went on elsewhere and is still open; `ATTEMPT_VOIDED`. The first answer to a question that arrives stands, so sending again changes nothing. An answer that is blank or equal to the one that counts is not kept, because nothing is missing. The reply names every other question of the request in one of two lists: `late` when this very answer is kept for the teacher and does not count, `notKept` when it neither counts nor is kept, because the device itself says it was typed after the deadline, another late answer to the question arrived first, or it does not fit the paper.
 
-The teacher's review carries `lateAnswers` by question: the answer, `receivedAt`, `lastHeardAt` (the last sign of the paper before its deadline that the server still holds: an answer saved, time reported, an integrity event, or the start) and `resultReleased` (whether the student could already read something of this paper's result when it arrived: the score of each question, the correct answers, the explanations, or a recording's transcript; a result that was out counts even if the assignment was opened again since), which are the server's own, and `typedAt`, which is the device's word. `acceptLateAnswers` puts the late answers of the questions it names in the place of the ones that count and marks them as at hand-in; a mark given by hand to an answer that is replaced goes with it, a graded paper that now holds an answer waiting for a mark goes back to being graded, and what was replaced stays in `replaced`. The audit entry `attempt.late_answers_accepted` holds the questions and the score before and after, never the student's words. The student's result carries `lateAnswer` on a question, with `accepted`. The teachers of the paper get one `attempt.late_answers` per attempt, in the app only. The data export (T-R5.15) holds `late_answers.csv` beside `answers.csv`.
+The teacher's review carries `lateAnswers` by question: the answer, `receivedAt`, `lastHeardAt` (the last sign of the paper before its deadline that the server still holds: an answer saved, time reported, an integrity event, or the start) and `resultReleased` (whether the student could already read something of this paper's result when it arrived: the score of each question, the correct answers, the explanations, or a recording's transcript; a result that was out counts even if the assignment was opened again since), which are the server's own, and `typedAt`, which is the device's word. `acceptLateAnswers` puts the late answers of the questions it names in the place of the ones that count and marks them as at hand-in; a mark given by hand to an answer that is replaced goes with it, a graded paper that now holds an answer waiting for a mark goes back to being graded, and what was replaced stays in `replaced`. A mark names the answer it is for: the teacher's three reads (the review, the grading queue and the answers to one question) carry `answerVersion`, 1 for the answer the paper closed with and 2 for a late one accepted in its place, and `gradeAttempt` takes it back with each item. When the answer that counts is another one by then, nothing of the request is saved and it is refused with `409 STALE_WRITE {questionIds}`. An item without `answerVersion`, as clients before v1.2.2 send it, is saved as before. The audit entry `attempt.late_answers_accepted` holds the questions and the score before and after, never the student's words. The student's result carries `lateAnswer` on a question, with `accepted`. The teachers of the paper get one `attempt.late_answers` per attempt, in the app only. The data export (T-R5.15) holds `late_answers.csv` beside `answers.csv`.
 
 **Notifications in v1.1** (T-V11.4, T-V11.5, T-V11.14). Where the paragraphs above differ, this one holds.
 

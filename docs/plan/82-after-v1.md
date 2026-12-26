@@ -140,9 +140,9 @@ are on Quizzivy/web#268. What was found while building:
   draft another tab of the same session was still to send; answers left on a tab that was taken over went
   without a word; a late answer that came second was called kept; and integrity events of a tab offline
   through the deadline were dropped. All are closed, each with a test.
-- Two things it found stay open, each with its own issue: a mark given on a page loaded before a late answer was
-  accepted lands on the new answer (Quizzivy/api#209), and signing out on a shared computer clears the
-  unsent answers of every student who used it (Quizzivy/web#313).
+- Two things it found stayed open in v1.1.0, each with its own issue, and v1.2.2 closes both: a mark given on a
+  page loaded before a late answer was accepted landed on the new answer (Quizzivy/api#209), and signing out
+  on a shared computer cleared the unsent answers of every student who used it (Quizzivy/web#313).
 - The teachers get one notice for each attempt, in the app only: without it nobody would open a paper
   that marked itself.
 
@@ -177,6 +177,10 @@ are on Quizzivy/web#268. What was found while building:
 **In production since v1.2.0 (2026-12-25):** T-OPS.2 and T-OPS.3. How they work and what to do when a
 mail arrives is in Quizzivy/infra, `docs/vps.md` (*Logs*) and `docs/monitoring.md`.
 
+**In production since v1.2.1 (2026-12-26):** T-OPS.4. A background job or a request that panics is
+logged and the API goes on; a request's statement has 15 seconds and a background job's five minutes.
+Because the process no longer dies, the server's watch mails each place that panics.
+
 ### Decide before building
 
 | Task | What | Priority | Size | Next step |
@@ -195,7 +199,7 @@ the import's saved profiles and its other gated controls, and telling an Admin t
 longer takes mail.
 
 The sweep of every screen (T-R11.15) left seven issues that are not part of v1.0: Quizzivy/web#284 to
-Quizzivy/web#289 and Quizzivy/sdk#70.
+Quizzivy/web#289 and Quizzivy/sdk#70. v1.2.2 closed two of them, Quizzivy/web#287 and Quizzivy/sdk#70.
 
 ## For the owner to answer first
 
